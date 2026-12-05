@@ -1,0 +1,33 @@
+# Android / Gradle
+.gradle/
+.kotlin/
+build/
+**/build/
+**/.gradle/
+**/.kotlin/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+
+# Node / Web
+node_modules/
+**/node_modules/
+web/dist/
+.vite/
+.vercel/
+.env
+.env.*
+!.env.example
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.idea/
+*.iml

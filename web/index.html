@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0a0a0a" />
+    <title>T3 Watch — Standalone Wear OS client for T3 Code</title>
+    <meta
+      name="description"
+      content="Monitor T3 Code environments, triage agent threads, approve tool calls once, reply from your wrist, and track provider limits on Wear OS 3+."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="T3 Watch — Wear OS client for T3 Code" />
+    <meta
+      property="og:description"
+      content="Standalone Wear OS 3+ APK for T3 Code. Pair multiple machines over HTTPS + DPoP, approve runs inline, and monitor provider quotas."
+    />
+    <meta name="twitter:card" content="summary" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body>
+    <div class="page">
+      <nav class="nav" id="top-nav">
+        <div class="nav-inner">
+          <a href="#" class="nav-brand" aria-label="T3 Watch home">
+            <svg class="t3-mark" viewBox="15.5309 37 94.3941 56.96" fill="currentColor" aria-hidden="true">
+              <path d="M33.4509 93V47.56H15.5309V37H64.3309V47.56H46.4109V93H33.4509ZM86.7253 93.96C82.832 93.96 78.9653 93.4533 75.1253 92.44C71.2853 91.3733 68.032 89.88 65.3653 87.96L70.4053 78.04C72.5386 79.5867 75.0186 80.8133 77.8453 81.72C80.672 82.6267 83.5253 83.08 86.4053 83.08C89.6586 83.08 92.2186 82.44 94.0853 81.16C95.952 79.88 96.8853 78.12 96.8853 75.88C96.8853 73.7467 96.0586 72.0667 94.4053 70.84C92.752 69.6133 90.0853 69 86.4053 69H80.4853V60.44L96.0853 42.76L97.5253 47.4H68.1653V37H107.365V45.4L91.8453 63.08L85.2853 59.32H89.0453C95.9253 59.32 101.125 60.8667 104.645 63.96C108.165 67.0533 109.925 71.0267 109.925 75.88C109.925 79.0267 109.099 81.9867 107.445 84.76C105.792 87.48 103.259 89.6933 99.8453 91.4C96.432 93.1067 92.0586 93.96 86.7253 93.96Z" />
+            </svg>
+            <span class="nav-brand-name">Watch</span>
+            <span class="version-pill">v0.4.0</span>
+          </a>
+
+          <div class="nav-links">
+            <a class="nav-link" href="#preview">Screens</a>
+            <a class="nav-link" href="#features">Features</a>
+            <a class="nav-link" href="#install">Install</a>
+            <a class="nav-link" href="#pair">Pair</a>
+            <a
+              class="nav-github"
+              href="https://github.com/07rjain/t3watch"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z" />
+              </svg>
+              <span>GitHub</span>
+            </a>
+          </div>
+        </div>
+      </nav>
+
+      <main>
+        <section class="hero" id="preview">
+          <div class="container hero-grid">
+            <div class="hero-copy">
+              <div class="eyebrow-row">
+                <span class="status-dot-inline" aria-hidden="true"></span>
+                <span class="eyebrow">Wear OS 3+ &middot; Standalone APK &middot; v0.4.0</span>
+              </div>
+
+              <h1 class="hero-title">Your coding agents, right on your wrist.</h1>
+
+              <p class="hero-subtitle">
+                T3 Watch pairs directly with your T3 Code machines over HTTPS and DPoP.
+                Check which threads need attention, approve tool calls once, queue replies,
+                start new threads, and keep an eye on provider limits without pulling out your phone.
+              </p>
+
+              <div class="hero-actions">
+                <a
+                  class="btn btn-primary btn-lg"
+                  href="https://github.com/07rjain/t3watch/releases/download/v0.4.0/T3-Watch-Standalone-0.4.0.apk"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  <span>Download v0.4.0 APK</span>
+                </a>
+                <a
+                  class="btn btn-secondary btn-lg"
+                  href="https://github.com/07rjain/t3watch"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span>View Source</span>
+                </a>
+              </div>
+
+              <div class="artifact-card">
+                <div class="artifact-meta">
+                  <span>T3-Watch-Standalone-0.4.0.apk</span>
+                  <span class="sep">&middot;</span>
+                  <span class="tabular">3.11 MB</span>
+                  <span class="sep">&middot;</span>
+                  <span>API 30+</span>
+                  <a
+                    class="artifact-link"
+                    href="https://github.com/07rjain/t3watch/releases/tag/v0.4.0"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >Release notes</a>
+                </div>
+                <div class="checksum-row">
+                  <span class="checksum-label">SHA-256</span>
+                  <code class="checksum-value" id="sha-value">be10a8fdd85939c7bd2769a177b70c29d069e9006437659d627db54fb0104e34</code>
+                  <button
+                    class="copy-btn"
+                    type="button"
+                    data-copy="be10a8fdd85939c7bd2769a177b70c29d069e9006437659d627db54fb0104e34"
+                    aria-label="Copy SHA-256 checksum"
+                  >Copy</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="hero-stage">
+              <div class="showcase-shell">
+                <div class="screen-tabs" role="tablist" aria-label="T3 Watch screens">
+                  <button class="screen-tab is-active" type="button" role="tab" aria-selected="true" data-screen="machines">Machines</button>
+                  <button class="screen-tab" type="button" role="tab" aria-selected="false" data-screen="threads">Threads</button>
+                  <button class="screen-tab" type="button" role="tab" aria-selected="false" data-screen="detail">Thread Detail</button>
+                  <button class="screen-tab" type="button" role="tab" aria-selected="false" data-screen="usage">Usage</button>
+                </div>
+
+                <div class="watch-hardware" aria-label="Interactive Wear OS round watch preview">
+                  <div class="watch-strap watch-strap-top" aria-hidden="true"></div>
+                  <div class="watch-strap watch-strap-bottom" aria-hidden="true"></div>
+                  <div class="watch-crown" aria-hidden="true"></div>
+                  <div class="watch-pusher" aria-hidden="true"></div>
+                  <div class="watch-bezel">
+                    <div class="watch-screen" id="watch-screen"></div>
+                  </div>
+                </div>
+
+                <p class="showcase-caption" id="showcase-caption"></p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" id="features">
+          <div class="container">
+            <div class="section-head">
+              <span class="eyebrow">Built for Wear OS</span>
+              <h2 class="section-title">T3 Code Android’s dark system, distilled for a 44mm dial.</h2>
+              <p class="section-desc">
+                Pure Kotlin and native Android Views with zero Play Services dependency.
+                Every surface, grouped card, status halo, and quota track maps straight from T3 Code’s mobile tokens.
+              </p>
+            </div>
+
+            <div class="feature-grid">
+              <article class="feature-card">
+                <div class="feature-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="11" width="18" height="11" rx="2" />
+                    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                  </svg>
+                </div>
+                <h3>Multi-machine DPoP pairing</h3>
+                <p>
+                  Pair any number of T3 Code hosts using one-time HTTPS pairing links or 12-character codes.
+                  Each machine gets its own DPoP proof key stored on the watch.
+                </p>
+              </article>
+
+              <article class="feature-card">
+                <div class="feature-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M20,2H4C2.9,2 2,2.9 2,4V22L6,18H20C21.1,18 22,17.1 22,16V4C22,2.9 21.1,2 20,2ZM20,16H5.17L4,17.17V4H20V16ZM6,6H18V8H6V6ZM6,10H16V12H6V10Z" />
+                  </svg>
+                </div>
+                <h3>Attention-first triage</h3>
+                <p>
+                  Threads automatically sort into <strong>Needs attention</strong>, <strong>Working</strong>,
+                  and <strong>Recent</strong> so blocked approvals always sit at the top of the dial.
+                </p>
+              </article>
+
+              <article class="feature-card">
+                <div class="feature-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                </div>
+                <h3>Inline one-time approvals</h3>
+                <p>
+                  Review proposed plans, read recent turns and earlier pages, and approve or decline
+                  supported tool calls once right inside the conversation.
+                </p>
+              </article>
+
+              <article class="feature-card">
+                <div class="feature-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M7,6 L6,6 C4.3431,6 3,7.3431 3,9 L3,18 C3,19.6569 4.3431,21 6,21 L15,21 C16.6569,21 18,19.6569 18,18 L18,17 C18,16.4477 17.5523,16 17,16 C16.4477,16 16,16.4477 16,17 L16,18 C16,18.5523 15.5523,19 15,19 L6,19 C5.4477,19 5,18.5523 5,18 L5,9 C5,8.4477 5.4477,8 6,8 L7,8 C7.5523,8 8,7.5523 8,7 C8,6.4477 7.5523,6 7,6 Z M21.0921,5.8779 L21.092,5.8778 L20.3849,6.5849 L21.092,7.292 C22.3027,6.0814 22.3027,4.1186 21.092,2.908 C19.8814,1.6973 17.9186,1.6973 16.708,2.908 L8.2942,11.2916 C8.1059,11.4793 8,11.7342 8,12 L8,15 C8,15.5523 8.4477,16 9,16 L12,16 C12.2658,16 12.5207,15.8942 12.7084,15.7058 L21.0934,7.2908 C21.4832,6.8996 21.4821,6.2665 21.0908,5.8766 C20.6996,5.4868 20.0665,5.4879 19.6766,5.8792 L11.2916,14.2942 L12,14 L9,14 L10,15 L10,12 L9.7058,12.7084 L18.1209,4.3235 C18.5518,3.8926 19.2482,3.8926 19.6778,4.3222 C20.1074,4.7518 20.1074,5.4482 19.6778,5.8778 C19.2873,6.2683 19.2873,6.9015 19.6778,7.292 L19.6779,7.2921 C20.0684,7.6826 20.7016,7.6826 21.0921,7.2921 C21.4826,6.9016 21.4826,6.2684 21.0921,5.8779 Z" />
+                  </svg>
+                </div>
+                <h3>Start threads &amp; Git workspaces</h3>
+                <p>
+                  Pick a project, provider, and model to kick off a new approval-required thread,
+                  or initialize a new T3-managed Git project folder on the host.
+                </p>
+              </article>
+
+              <article class="feature-card">
+                <div class="feature-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path fill-rule="evenodd" d="M4,20V10H8V20ZM10,20V4H14V20ZM16,20V7H20V20Z" />
+                  </svg>
+                </div>
+                <h3>Usage &amp; remaining-quota bars</h3>
+                <p>
+                  Check live provider windows with Claude, Codex, and OpenCode color coding, low-quota alerts,
+                  and optional today’s token and estimated cost totals.
+                </p>
+              </article>
+
+              <article class="feature-card">
+                <div class="feature-icon">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7v5l3 2" />
+                  </svg>
+                </div>
+                <h3>Reply, queue, stop, or settle</h3>
+                <p>
+                  Send follow-up prompts that queue behind an active turn, interrupt a runaway run,
+                  mark finished threads done, or reopen them anytime.
+                </p>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" id="install">
+          <div class="container">
+            <div class="section-head">
+              <span class="eyebrow">Quickstart</span>
+              <h2 class="section-title">Install in two minutes with Wireless debugging.</h2>
+              <p class="section-desc">
+                Sideload the signed APK straight onto any Wear OS 3+ watch using Android Platform Tools,
+                then pair with your T3 Code desktop or CLI host.
+              </p>
+            </div>
+
+            <div class="guide-grid">
+              <div class="guide-card">
+                <div class="guide-header">
+                  <span class="guide-index">01</span>
+                  <div>
+                    <h3>Install on Wear OS</h3>
+                    <p>Keep watch and computer on the same Wi-Fi network.</p>
+                  </div>
+                </div>
+
+                <ol class="step-list">
+                  <li>
+                    <span class="step-title">Enable Wireless debugging</span>
+                    <p>
+                      On your watch, open <strong>Settings &rarr; Developer options &rarr; Wireless debugging</strong>,
+                      then tap <strong>Pair new device</strong>.
+                    </p>
+                  </li>
+
+                  <li>
+                    <span class="step-title">Pair your watch over ADB</span>
+                    <div class="code-block">
+                      <code>adb pair WATCH_IP:PAIRING_PORT</code>
+                      <button class="copy-btn" type="button" data-copy="adb pair WATCH_IP:PAIRING_PORT">Copy</button>
+                    </div>
+                  </li>
+
+                  <li>
+                    <span class="step-title">Connect and install the APK</span>
+                    <p>Use the connection port shown on the Wireless debugging screen (different from the pairing port).</p>
+                    <div class="code-block">
+                      <code>adb connect WATCH_IP:CONNECTION_PORT
+adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.4.0.apk</code>
+                      <button
+                        class="copy-btn"
+                        type="button"
+                        data-copy="adb connect WATCH_IP:CONNECTION_PORT&#10;adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.4.0.apk"
+                      >Copy</button>
+                    </div>
+                  </li>
+
+                  <li>
+                    <span class="step-title">Verify the APK checksum (optional)</span>
+                    <div class="code-block">
+                      <code>echo "be10a8fdd85939c7bd2769a177b70c29d069e9006437659d627db54fb0104e34  T3-Watch-Standalone-0.4.0.apk" | sha256sum -c -</code>
+                      <button
+                        class="copy-btn"
+                        type="button"
+                        data-copy='echo "be10a8fdd85939c7bd2769a177b70c29d069e9006437659d627db54fb0104e34  T3-Watch-Standalone-0.4.0.apk" | sha256sum -c -'
+                      >Copy</button>
+                    </div>
+                  </li>
+                </ol>
+                <p class="guide-note">
+                  Upgrading from v0.1.0–0.3.0? Installing with <code>adb install -r</code> preserves your saved machine pairings.
+                  Disable Wireless debugging when finished.
+                </p>
+              </div>
+
+              <div class="guide-card" id="pair">
+                <div class="guide-header">
+                  <span class="guide-index">02</span>
+                  <div>
+                    <h3>Pair a T3 Code machine</h3>
+                    <p>Works with any watch-reachable HTTPS T3 Code host.</p>
+                  </div>
+                </div>
+
+                <ol class="step-list">
+                  <li>
+                    <span class="step-title">Create a one-time pairing link</span>
+                    <p>
+                      In T3 Code, open <strong>Settings &rarr; Sharing &amp; access &rarr; Create link</strong>,
+                      label it <strong>T3 Watch</strong>, and select <strong>View environment</strong>,
+                      <strong>Operate tasks</strong>, and <strong>View diagnostics and usage</strong>. Or use the CLI:
+                    </p>
+                    <div class="code-block">
+                      <code>t3 auth pairing create \
+  --scope orchestration:read \
+  --scope orchestration:operate \
+  --scope diagnostics:read \
+  --label 'T3 Watch'</code>
+                      <button
+                        class="copy-btn"
+                        type="button"
+                        data-copy="t3 auth pairing create --scope orchestration:read --scope orchestration:operate --scope diagnostics:read --label 'T3 Watch'"
+                      >Copy</button>
+                    </div>
+                  </li>
+
+                  <li>
+                    <span class="step-title">Enter the address &amp; code on the watch</span>
+                    <p>
+                      Open <strong>T3 Watch</strong>, tap <strong>Add machine</strong>, and enter the host’s HTTPS origin
+                      and 12-character code — or paste the full pairing link directly into the address field.
+                    </p>
+                  </li>
+
+                  <li>
+                    <span class="step-title">Confirm scopes and pair</span>
+                    <p>
+                      Verify the HTTPS host, enable <strong>Allow thread actions</strong> and
+                      <strong>Allow usage history</strong> as needed, then tap <strong>Pair</strong>.
+                    </p>
+                  </li>
+
+                  <li>
+                    <span class="step-title">Revoke anytime</span>
+                    <p>
+                      Remove a host on the watch under <strong>Manage machine &rarr; Remove machine</strong>,
+                      or revoke the watch session from <strong>Sharing &amp; access</strong> on your T3 Code host.
+                    </p>
+                  </li>
+                </ol>
+                <p class="guide-note">
+                  Use a fresh one-time link for each machine. Keep pairing codes private; sessions bind to the watch’s DPoP key.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section section-specs">
+          <div class="container">
+            <div class="spec-strip">
+              <div class="spec-item">
+                <span class="spec-label">Package</span>
+                <span class="spec-val mono">codes.t3.watch</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Platform</span>
+                <span class="spec-val">Wear OS 3+ (API 30–35)</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Stack</span>
+                <span class="spec-val">Kotlin + Android Views</span>
+              </div>
+              <div class="spec-item">
+                <span class="spec-label">Security</span>
+                <span class="spec-val">HTTPS + DPoP Keys</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div class="container footer-inner">
+          <div class="footer-brand">
+            <svg class="t3-mark footer-mark" viewBox="15.5309 37 94.3941 56.96" fill="currentColor" aria-hidden="true">
+              <path d="M33.4509 93V47.56H15.5309V37H64.3309V47.56H46.4109V93H33.4509ZM86.7253 93.96C82.832 93.96 78.9653 93.4533 75.1253 92.44C71.2853 91.3733 68.032 89.88 65.3653 87.96L70.4053 78.04C72.5386 79.5867 75.0186 80.8133 77.8453 81.72C80.672 82.6267 83.5253 83.08 86.4053 83.08C89.6586 83.08 92.2186 82.44 94.0853 81.16C95.952 79.88 96.8853 78.12 96.8853 75.88C96.8853 73.7467 96.0586 72.0667 94.4053 70.84C92.752 69.6133 90.0853 69 86.4053 69H80.4853V60.44L96.0853 42.76L97.5253 47.4H68.1653V37H107.365V45.4L91.8453 63.08L85.2853 59.32H89.0453C95.9253 59.32 101.125 60.8667 104.645 63.96C108.165 67.0533 109.925 71.0267 109.925 75.88C109.925 79.0267 109.099 81.9867 107.445 84.76C105.792 87.48 103.259 89.6933 99.8453 91.4C96.432 93.1067 92.0586 93.96 86.7253 93.96Z" />
+            </svg>
+            <span>T3 Watch v0.4.0 &middot; Standalone Wear OS client for T3 Code</span>
+          </div>
+          <div class="footer-links">
+            <a href="https://github.com/07rjain/t3watch" target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a href="https://github.com/07rjain/t3watch/releases/tag/v0.4.0" target="_blank" rel="noopener noreferrer">Release v0.4.0</a>
+            <a href="https://github.com/07rjain/t3watch/releases/download/v0.4.0/T3-Watch-Standalone-0.4.0.apk">Download APK</a>
+            <a href="https://t3.codes" target="_blank" rel="noopener noreferrer">T3 Code</a>
+          </div>
+        </div>
+      </footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
