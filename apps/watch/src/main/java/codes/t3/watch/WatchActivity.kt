@@ -1,7 +1,14 @@
 package codes.t3.watch
 
 import android.app.Activity
+import android.app.PendingIntent
+import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
@@ -12,7 +19,10 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.InputFilter
 import android.text.InputType
 import android.text.TextUtils
@@ -26,6 +36,8 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import java.io.File
+import java.io.FileInputStream
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.time.Instant
@@ -54,6 +66,65 @@ class WatchActivity : Activity() {
   private var loadingMessage: String? = null
   private var statusError: String? = null
   private var screenGen = 0
+
+  private var releases: List<ReleaseInfo>? = null
+  private var lastUpdateCheckMs = 0L
+
+  private val installedInfo by lazy {
+    runCatching {
+      if (Build.VERSION.SDK_INT >= 33) {
+        packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+      } else {
+        @Suppress("DEPRECATION")
+        packageManager.getPackageInfo(packageName, 0)
+      }
+    }.getOrNull()
+  }
+  private val installedVersion: String by lazy { installedInfo?.versionName ?: "0.6.0" }
+  private val installedBuild: Long by lazy { installedInfo?.longVersionCode ?: 0L }
+
+  private val installReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+      if (intent.action != ACTION_INSTALL_RESULT) return
+      val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+      when (status) {
+        PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+          val confirm = if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+          } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(Intent.EXTRA_INTENT)
+          }
+          if (confirm != null) {
+            try {
+              startActivity(confirm)
+            } catch (_: Exception) {
+              statusError = "Couldn’t open the system installer prompt."
+              render()
+            }
+          }
+        }
+        PackageInstaller.STATUS_SUCCESS -> {
+          statusError = null
+          loadingMessage = null
+          render()
+        }
+        PackageInstaller.STATUS_FAILURE_ABORTED -> {
+          statusError = "Update cancelled."
+          render()
+        }
+        else -> {
+          val detail = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+          statusError = if (detail.isNullOrBlank()) {
+            "Couldn’t install update. Check storage or update with adb install -r."
+          } else {
+            "Install failed: $detail"
+          }
+          render()
+        }
+      }
+    }
+  }
 
   private val fontRegular by lazy { Typeface.create("sans-serif", Typeface.NORMAL) }
   private val fontMedium by lazy { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
@@ -97,15 +168,30 @@ class WatchActivity : Activity() {
       addView(content)
     }
     setContentView(scroll)
+    File(cacheDir, UPDATE_APK_NAME).delete()
+    val installFilter = IntentFilter(ACTION_INSTALL_RESULT)
+    if (Build.VERSION.SDK_INT >= 33) {
+      registerReceiver(installReceiver, installFilter, Context.RECEIVER_NOT_EXPORTED)
+    } else {
+      @Suppress("UnspecifiedRegisterReceiverFlag")
+      registerReceiver(installReceiver, installFilter)
+    }
     render()
   }
 
   override fun onStart() {
     super.onStart()
     when (val current = screen) {
-      Screen.Machines -> refresh()
+      Screen.Machines -> {
+        refresh()
+        checkUpdates(silent = true)
+      }
       is Screen.Threads -> refresh(current.origin)
       is Screen.OpenThread -> openThread(current, resetPage = current.page == null)
+      Screen.Updates -> {
+        render()
+        if (releases == null) checkUpdates(silent = false)
+      }
       else -> Unit
     }
   }
@@ -113,6 +199,11 @@ class WatchActivity : Activity() {
   override fun onStop() {
     super.onStop()
     worker.execute { WatchRpcPool.closeAll() }
+  }
+
+  override fun onDestroy() {
+    runCatching { unregisterReceiver(installReceiver) }
+    super.onDestroy()
   }
 
   @Suppress("DEPRECATION")
@@ -453,6 +544,100 @@ class WatchActivity : Activity() {
     }
   }
 
+  private fun latestAvailableUpdate(): ReleaseInfo? =
+    releases?.firstOrNull()?.takeIf { AppUpdater.isUpdateAvailable(installedVersion, it.version) }
+
+  private fun checkUpdates(silent: Boolean, force: Boolean = false) {
+    if (silent && !force && System.currentTimeMillis() - lastUpdateCheckMs < UPDATE_CHECK_TTL_MS) return
+    if (silent) {
+      worker.execute {
+        val fetched = runCatching { AppUpdater.fetchReleases() }.getOrNull() ?: return@execute
+        onUi {
+          releases = fetched
+          lastUpdateCheckMs = System.currentTimeMillis()
+          if (screen === Screen.Machines || screen === Screen.Updates) render()
+        }
+      }
+      return
+    }
+    readWork("Checking releases…") { gen ->
+      val fetched = AppUpdater.fetchReleases()
+      onUi {
+        releases = fetched
+        lastUpdateCheckMs = System.currentTimeMillis()
+        if (gen == screenGen && (screen === Screen.Updates || screen === Screen.Machines)) {
+          loadingMessage = null
+          render()
+        }
+      }
+    }
+  }
+
+  private fun openInstallPermissionSettings() {
+    val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))
+    try {
+      startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+      statusError = "Enable Install unknown apps in watch Settings, or update with adb install -r."
+      updateStatusSlot()
+    }
+  }
+
+  private fun installUpdate(release: ReleaseInfo) {
+    if (!packageManager.canRequestPackageInstalls()) {
+      openInstallPermissionSettings()
+      return
+    }
+    mutateWork("Downloading v${release.version}…") {
+      val apkFile = File(cacheDir, UPDATE_APK_NAME)
+      try {
+        AppUpdater.downloadVerifiedApk(
+          release = release,
+          destination = apkFile,
+          onProgress = { pct ->
+            onUi {
+              loadingMessage = "Downloading $pct%…"
+              updateStatusSlot()
+            }
+          },
+        )
+        onUi {
+          loadingMessage = "Preparing install…"
+          updateStatusSlot()
+        }
+        val installer = packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+          setSize(apkFile.length())
+          setAppPackageName(packageName)
+        }
+        val sessionId = installer.createSession(params)
+        installer.openSession(sessionId).use { session ->
+          FileInputStream(apkFile).use { input ->
+            session.openWrite("base.apk", 0, apkFile.length()).use { output ->
+              val buf = ByteArray(16_384)
+              while (true) {
+                val read = input.read(buf)
+                if (read == -1) break
+                output.write(buf, 0, read)
+              }
+              session.fsync(output)
+            }
+          }
+          val callback = Intent(ACTION_INSTALL_RESULT).setPackage(packageName)
+          val pending = PendingIntent.getBroadcast(
+            this,
+            sessionId,
+            callback,
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+          )
+          session.commit(pending.intentSender)
+        }
+      } finally {
+        apkFile.delete()
+      }
+    }
+  }
+
   private fun onUi(action: () -> Unit) = runOnUiThread {
     if (!isDestroyed) action()
   }
@@ -484,6 +669,7 @@ class WatchActivity : Activity() {
       is Screen.Usage -> renderUsage(current)
       is Screen.NewThread -> renderNewThread(current)
       is Screen.Folder -> renderFolder(current)
+      Screen.Updates -> renderUpdates()
     }
   }
 
@@ -544,6 +730,165 @@ class WatchActivity : Activity() {
       "Add machine",
       if (machines.isEmpty()) ButtonTone.Primary else ButtonTone.Secondary,
     ) { show(Screen.Add()) }
+
+    val available = latestAvailableUpdate()
+    if (available != null) {
+      action("Update to v${available.version}", ButtonTone.Primary, top = 8) {
+        show(Screen.Updates)
+      }
+    }
+    val aboutGroup = groupedContainer()
+    aboutGroup.addView(
+      groupedRow(
+        title = "Version v$installedVersion",
+        subtitle = if (available != null) "v${available.version} available" else "Updates & release notes",
+        subtitleColor = if (available != null) T3Theme.STATUS_WORKING else T3Theme.FOREGROUND_MUTED,
+        leading = statusDot(
+          if (available != null) T3Theme.STATUS_WORKING else T3Theme.FOREGROUND_TERTIARY,
+          halo = available != null,
+          dotDp = 6,
+        ),
+        showChevron = true,
+      ) {
+        show(Screen.Updates)
+        if (releases == null) checkUpdates(silent = false)
+      },
+    )
+    add(aboutGroup, 10)
+  }
+
+  private fun renderUpdates() {
+    backPill("Machines") { show(Screen.Machines) }
+    heading("T3 Watch")
+    val buildSuffix = if (installedBuild > 0L) " (build $installedBuild)" else ""
+    note("Installed v$installedVersion$buildSuffix", center = true, color = T3Theme.FOREGROUND_TERTIARY)
+    statusBanner()
+
+    val fetched = releases
+    val latest = fetched?.firstOrNull()
+    if (latest != null && AppUpdater.isUpdateAvailable(installedVersion, latest.version)) {
+      val sizeText = AppUpdater.formatBytes(latest.apkSizeBytes)
+      val meta = if (sizeText.isNotEmpty()) "v${latest.version} · $sizeText" else "v${latest.version}"
+      val card = borderedCard().apply {
+        addView(
+          text("UPDATE AVAILABLE", 10, T3Theme.STATUS_WORKING, fontBold).apply {
+            letterSpacing = 0.08f
+          },
+        )
+        addView(
+          text(meta, 14, T3Theme.FOREGROUND, fontBold).apply {
+            setPadding(0, dp(3), 0, dp(6))
+          },
+        )
+        if (latest.apkUrl != null) {
+          val canInstall = packageManager.canRequestPackageInstalls()
+          if (!canInstall) {
+            addView(
+              text(
+                "Allow app installs for T3 Watch once, then return here to install.",
+                11,
+                T3Theme.FOREGROUND_MUTED,
+                fontRegular,
+              ).apply { setPadding(0, 0, 0, dp(8)) },
+            )
+            addView(
+              pillButton("Allow app installs", ButtonTone.Primary) { openInstallPermissionSettings() },
+              LinearLayout.LayoutParams(-1, -2),
+            )
+          } else {
+            addView(
+              pillButton("Download & install", ButtonTone.Primary) { installUpdate(latest) },
+              LinearLayout.LayoutParams(-1, -2),
+            )
+          }
+        }
+      }
+      add(card, 8)
+    } else if (latest != null) {
+      val card = borderedCard().apply {
+        addView(
+          text("UP TO DATE", 10, T3Theme.STATUS_DONE, fontBold).apply {
+            letterSpacing = 0.08f
+          },
+        )
+        addView(
+          text("Latest release v${latest.version}", 13, T3Theme.FOREGROUND, fontMedium).apply {
+            setPadding(0, dp(3), 0, 0)
+          },
+        )
+      }
+      add(card, 8)
+    }
+
+    action("Check for updates", ButtonTone.Secondary, iconRes = R.drawable.ic_refresh, top = 8) {
+      checkUpdates(silent = false, force = true)
+    }
+
+    sectionHeader("Release notes")
+    val notesList = fetched?.take(3)
+    if (notesList.isNullOrEmpty()) {
+      renderReleaseNotesCard(
+        version = "v$installedVersion",
+        subtitle = "Installed release",
+        notes = AppUpdater.BUILT_IN_NOTES,
+      )
+    } else {
+      for (release in notesList) {
+        val isCurrent = AppUpdater.compareVersions(release.version, installedVersion) == 0
+        val meta = when {
+          isCurrent && release.publishedDate != null -> "Installed · ${release.publishedDate}"
+          isCurrent -> "Installed"
+          release.publishedDate != null -> release.publishedDate
+          else -> null
+        }
+        renderReleaseNotesCard(
+          version = "v${release.version}",
+          subtitle = meta,
+          notes = release.notes.ifBlank { if (isCurrent) AppUpdater.BUILT_IN_NOTES else "No release notes." },
+        )
+      }
+    }
+  }
+
+  private fun renderReleaseNotesCard(version: String, subtitle: String?, notes: String) {
+    val card = borderedCard().apply {
+      val top = LinearLayout(this@WatchActivity).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+      }
+      top.addView(
+        text(version, 13, T3Theme.FOREGROUND, fontBold),
+        LinearLayout.LayoutParams(0, -2, 1f),
+      )
+      if (!subtitle.isNullOrBlank()) {
+        top.addView(text(subtitle, 10, T3Theme.FOREGROUND_TERTIARY, fontMedium))
+      }
+      addView(top)
+
+      val entries = AppUpdater.formatReleaseNotes(notes)
+      if (entries.isEmpty()) {
+        addView(
+          text("No release notes provided.", 12, T3Theme.FOREGROUND_MUTED, fontRegular).apply {
+            setPadding(0, dp(4), 0, 0)
+          },
+        )
+      } else {
+        for (entry in entries) {
+          addView(
+            text(
+              entry.text,
+              if (entry.isHeading) 10 else 12,
+              if (entry.isHeading) T3Theme.FOREGROUND_MUTED else T3Theme.FOREGROUND,
+              if (entry.isHeading) fontBold else fontRegular,
+            ).apply {
+              if (entry.isHeading) letterSpacing = 0.06f
+              setPadding(0, dp(if (entry.isHeading) 7 else 4), 0, 0)
+            },
+          )
+        }
+      }
+    }
+    add(card, 6)
   }
 
   private fun renderThreads(machine: MachineView) {
@@ -1781,6 +2126,7 @@ class WatchActivity : Activity() {
       val action: ThreadAction,
       val description: String,
     ) : Screen
+    data object Updates : Screen
   }
 
   private data class MachineView(
@@ -1794,6 +2140,9 @@ class WatchActivity : Activity() {
 
   private companion object {
     const val CONFIG_TTL_MS = 30_000L
+    const val UPDATE_CHECK_TTL_MS = 30L * 60_000L
+    const val UPDATE_APK_NAME = "t3-watch-update.apk"
+    const val ACTION_INSTALL_RESULT = "codes.t3.watch.INSTALL_RESULT"
     val worker = Executors.newFixedThreadPool(4)
   }
 }
