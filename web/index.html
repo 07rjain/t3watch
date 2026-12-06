@@ -34,7 +34,7 @@
             <a class="nav-link" href="#preview">Screens</a>
             <a class="nav-link" href="#features">Features</a>
             <a class="nav-link" href="#install">Install</a>
-            <a class="nav-link" href="#pair">Pair</a>
+            <a class="nav-link" href="#releases">Releases</a>
             <a
               class="nav-github"
               href="https://github.com/07rjain/t3watch"
@@ -365,6 +365,78 @@ adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.6.0.apk</code>
                   Use a fresh one-time link for each machine. Keep pairing codes private; sessions bind to the watch’s DPoP key.
                 </p>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" id="releases">
+          <div class="container">
+            <div class="section-head">
+              <span class="eyebrow">Changelog</span>
+              <h2 class="section-title">Release notes</h2>
+              <p class="section-desc">
+                Every release is signed with the same prototype certificate so upgrades preserve saved machine pairings.
+                Starting with v0.6.0, T3 Watch can check, verify, and install future updates directly on the watch.
+              </p>
+            </div>
+
+            <div class="feature-grid">
+              <article class="feature-card">
+                <div class="artifact-meta">
+                  <span class="version-pill">v0.6.0</span>
+                  <span class="sep">&middot;</span>
+                  <span class="tabular">153 KB</span>
+                  <a
+                    class="artifact-link"
+                    href="https://github.com/07rjain/t3watch/releases/tag/v0.6.0"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >GitHub</a>
+                </div>
+                <h3>In-app updates &amp; release notes</h3>
+                <p>
+                  Displays the installed version, checks GitHub Releases in the background, verifies SHA-256 digests over
+                  trusted HTTPS hosts, installs updates via Android <code>PackageInstaller</code>, and shows formatted release notes on the wrist.
+                </p>
+              </article>
+
+              <article class="feature-card">
+                <div class="artifact-meta">
+                  <span class="version-pill">v0.5.0</span>
+                  <span class="sep">&middot;</span>
+                  <span class="tabular">137 KB</span>
+                  <a
+                    class="artifact-link"
+                    href="https://github.com/07rjain/t3watch/releases/tag/v0.5.0"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >GitHub</a>
+                </div>
+                <h3>95.7% smaller &amp; multiplexed RPC</h3>
+                <p>
+                  Dropped OkHttp for a zero-dependency RFC 6455 TLS WebSocket pool, enabled R8 full-mode shrinking,
+                  fixed HTTP/1.1 Keep-Alive reuse, parallelized multi-machine refreshes, and added instant LRU thread &amp; config caches.
+                </p>
+              </article>
+
+              <article class="feature-card">
+                <div class="artifact-meta">
+                  <span class="version-pill">v0.4.0</span>
+                  <span class="sep">&middot;</span>
+                  <span class="tabular">3.11 MB</span>
+                  <a
+                    class="artifact-link"
+                    href="https://github.com/07rjain/t3watch/releases/tag/v0.4.0"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >GitHub</a>
+                </div>
+                <h3>T3 Code Android design system</h3>
+                <p>
+                  Ported T3 Code’s dark surface tokens, vector icons, status halos, user message bubbles, inline
+                  approval cards, and provider-colored remaining-quota bars to Wear OS.
+                </p>
+              </article>
             </div>
           </div>
         </section>
