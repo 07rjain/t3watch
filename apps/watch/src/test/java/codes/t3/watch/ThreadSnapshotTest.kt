@@ -33,6 +33,22 @@ class ThreadSnapshotTest {
     assertEquals("Example", result.threads.first().project)
   }
 
+  @Test
+  fun parsesIsoTimestampsIdenticallyToInstantParse() {
+    val samples = listOf(
+      "1970-01-01T00:00:00Z",
+      "2000-02-29T23:59:59Z",
+      "2026-12-06T11:55:52.123Z",
+      "2026-12-06T11:55:52.4Z",
+      "2026-12-06T11:55:52.987654Z",
+      "2026-12-06T17:25:52+05:30",
+    )
+    for (sample in samples) {
+      assertEquals(sample, java.time.Instant.parse(sample).toEpochMilli(), parseIsoTimestampMs(sample))
+    }
+    assertEquals(0L, parseIsoTimestampMs("invalid"))
+  }
+
   private fun thread(title: String, status: String, updatedAt: String) = JSONObject()
     .put("id", title).put("title", title).put("projectId", "project").put("status", status).put("updatedAt", updatedAt)
 }

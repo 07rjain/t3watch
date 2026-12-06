@@ -3,8 +3,13 @@ package codes.t3.watch
 import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
@@ -17,7 +22,6 @@ import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.widget.CheckBox
 import android.widget.EditText
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -29,29 +33,57 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 
 class WatchActivity : Activity() {
   private lateinit var scroll: ScrollView
   private lateinit var content: LinearLayout
   private lateinit var store: SessionStore
+  private var statusSlot: LinearLayout? = null
+  private var density = 1f
+
   private val machines = linkedMapOf<String, MachineView>()
+  private val detailCache = object : LinkedHashMap<String, ThreadDetail>(16, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ThreadDetail>?): Boolean = size > 16
+  }
+  private val configCache = HashMap<String, CachedConfig>(4)
+
   private var screen: Screen = Screen.Machines
-  private var busy = false
-  private var status: String? = null
+  private var mutating = false
+  private var loadingMessage: String? = null
+  private var statusError: String? = null
+  private var screenGen = 0
 
   private val fontRegular by lazy { Typeface.create("sans-serif", Typeface.NORMAL) }
   private val fontMedium by lazy { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
   private val fontBold by lazy { Typeface.create("sans-serif", Typeface.BOLD) }
 
+  private val rippleTint = ColorStateList.valueOf(T3Theme.RIPPLE)
+  private val chevronTint = ColorStateList.valueOf(T3Theme.CHEVRON)
+  private val mutedTint = ColorStateList.valueOf(T3Theme.FOREGROUND_MUTED)
+  private val fgTint = ColorStateList.valueOf(T3Theme.FOREGROUND)
+  private val checkBoxTint = ColorStateList(
+    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+    intArrayOf(T3Theme.PRIMARY, T3Theme.FOREGROUND_TERTIARY),
+  )
+
+  private val timeFormat by lazy { DateFormat.getTimeInstance(DateFormat.SHORT) }
+  private val currencyFormat by lazy { NumberFormat.getCurrencyInstance(Locale.US) }
+  private val integerFormat by lazy { NumberFormat.getIntegerInstance() }
+  private val resetFormatter by lazy {
+    DateTimeFormatter.ofPattern("MMM d, HH:mm").withZone(ZoneId.systemDefault())
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    density = resources.displayMetrics.density
     window.decorView.setBackgroundColor(T3Theme.SCREEN)
     store = SessionStore(applicationContext)
     content = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
       val round = resources.configuration.isScreenRound
-      val side = if (round) (resources.displayMetrics.widthPixels * 0.11).toInt() else dp(12)
+      val side = if (round) (resources.displayMetrics.widthPixels * 0.11f).toInt() else dp(12)
       setPadding(side, dp(if (round) 22 else 10), side, dp(if (round) 32 else 14))
     }
     scroll = ScrollView(this).apply {
@@ -65,6 +97,7 @@ class WatchActivity : Activity() {
       addView(content)
     }
     setContentView(scroll)
+    render()
   }
 
   override fun onStart() {
@@ -77,10 +110,15 @@ class WatchActivity : Activity() {
     }
   }
 
+  override fun onStop() {
+    super.onStop()
+    worker.execute { WatchRpcPool.closeAll() }
+  }
+
   @Suppress("DEPRECATION")
   @Deprecated("Used with the manifest’s opt-out from predictive back.")
   override fun onBackPressed() {
-    if (busy) return
+    if (mutating) return
     when (val current = screen) {
       Screen.Machines -> super.onBackPressed()
       is Screen.Manage -> show(Screen.Threads(current.machine.origin))
@@ -95,34 +133,54 @@ class WatchActivity : Activity() {
     }
   }
 
-  private fun refresh(origin: String? = null) = work("Refreshing…") {
+  private fun apiFor(origin: String, createKey: Boolean = false) =
+    WatchApi(key = { store.proofKey(origin, create = createKey) })
+
+  private fun refresh(origin: String? = null) = readWork("Refreshing…") { gen ->
     val saved = store.read()
+    val targets = if (origin == null) saved else saved.filter { it.first.origin == origin }
     onUi {
-      machines.keys.retainAll(saved.map { it.first.origin }.toSet())
-      saved.forEach { (machine, session) ->
-        machines.putIfAbsent(
-          machine.origin,
-          MachineView(
+      val validOrigins = HashSet<String>(saved.size * 2)
+      for ((machine, _) in saved) validOrigins.add(machine.origin)
+      var changed = machines.keys.retainAll(validOrigins)
+      for ((machine, session) in saved) {
+        if (!machines.containsKey(machine.origin)) {
+          machines[machine.origin] = MachineView(
             machine,
             canOperate = session?.access?.canOperate == true,
             canReadUsage = session?.access?.canReadUsage == true,
-          ),
-        )
+          )
+          changed = true
+        }
       }
-      render()
+      if (changed && gen == screenGen) render()
     }
-    for ((machine, session) in saved) {
-      if (origin != null && machine.origin != origin) continue
-      val result = load(machine, session)
-      onUi { applyRefresh(result) }
+    if (targets.size <= 1) {
+      for ((machine, session) in targets) {
+        val result = load(machine, session)
+        onUi { applyRefresh(result) }
+      }
+    } else {
+      val latch = CountDownLatch(targets.size)
+      for ((machine, session) in targets) {
+        worker.execute {
+          try {
+            val result = load(machine, session)
+            onUi { applyRefresh(result) }
+          } finally {
+            latch.countDown()
+          }
+        }
+      }
+      latch.await()
     }
   }
 
-  private fun pair(pairing: Pairing, operate: Boolean, usage: Boolean) = work("Pairing…") {
-    val api = WatchApi(key = { store.proofKey(pairing.origin, create = true) })
+  private fun pair(pairing: Pairing, operate: Boolean, usage: Boolean) = mutateWork("Pairing…") {
+    val api = apiFor(pairing.origin, createKey = true)
     val machine = api.describe(pairing.origin)
     val session = api.pair(machine, pairing.code, operate, usage)
-    val old = store.read().firstOrNull { it.first.origin == machine.origin }?.second?.access
+    val old = store.session(machine.origin)?.access
     if (operate && old?.canOperate == true && !session.access.canOperate ||
       usage && old?.canReadUsage == true && !session.access.canReadUsage
     ) {
@@ -130,6 +188,7 @@ class WatchActivity : Activity() {
     }
     store.save(session)
     onUi {
+      configCache.remove(machine.origin)
       machines[machine.origin] = MachineView(
         machine,
         canOperate = session.access.canOperate,
@@ -143,10 +202,9 @@ class WatchActivity : Activity() {
 
   private fun load(machine: Machine, session: Session?): MachineView = try {
     val current = session ?: throw WatchIssue("Pair this machine again.", true)
-    val api = WatchApi(key = { store.proofKey(machine.origin) })
     MachineView(
       machine,
-      api.refresh(current, store::save),
+      apiFor(machine.origin).refresh(current, store::save),
       Date(),
       canOperate = current.access.canOperate,
       canReadUsage = current.access.canReadUsage,
@@ -162,21 +220,50 @@ class WatchActivity : Activity() {
         previous.copy(issue = result.issue)
       else -> result
     }
-    render()
+    if (screen === Screen.Machines || (screen as? Screen.Threads)?.origin == result.machine.origin) {
+      render()
+    }
   }
 
-  private fun forget(machine: Machine) = work("Removing…") {
+  private fun forget(machine: Machine) = mutateWork("Removing…") {
     store.forget(machine.origin)
     onUi {
+      configCache.remove(machine.origin)
       machines.remove(machine.origin)
+      detailCache.keys.removeAll { it.startsWith("${machine.origin}|") }
       show(Screen.Machines)
     }
   }
 
-  private fun work(message: String, operation: () -> Unit) {
-    if (busy) return
-    busy = true
-    status = message
+  private fun readWork(message: String, operation: (Int) -> Unit) {
+    if (mutating) return
+    val gen = screenGen
+    loadingMessage = message
+    statusError = null
+    updateStatusSlot()
+    worker.execute {
+      val issue = try {
+        operation(gen)
+        null
+      } catch (error: Exception) {
+        displayIssue(error).message
+      }
+      onUi {
+        if (gen == screenGen) {
+          val hadLoading = loadingMessage != null
+          loadingMessage = null
+          statusError = issue
+          if (hadLoading || issue != null) updateStatusSlot()
+        }
+      }
+    }
+  }
+
+  private fun mutateWork(message: String, operation: () -> Unit) {
+    if (mutating) return
+    mutating = true
+    loadingMessage = message
+    statusError = null
     render()
     worker.execute {
       val issue = try {
@@ -186,8 +273,9 @@ class WatchActivity : Activity() {
         displayIssue(error).message
       }
       onUi {
-        busy = false
-        status = issue
+        mutating = false
+        loadingMessage = null
+        statusError = issue
         val current = screen
         if (issue != null && current is Screen.ConfirmPair) {
           screen = Screen.Add(current.pairing.origin, current.operate, current.usage)
@@ -198,37 +286,80 @@ class WatchActivity : Activity() {
   }
 
   private fun session(origin: String): Session =
-    store.read().firstOrNull { (machine, _) -> machine.origin == origin }?.second
-      ?: throw WatchIssue("Pair this machine again.", needsPairing = true)
+    store.session(origin) ?: throw WatchIssue("Pair this machine again.", needsPairing = true)
 
-  private fun openThread(target: Screen.OpenThread, resetPage: Boolean = true) = work("Loading thread…") {
-    val api = WatchApi(key = { store.proofKey(target.origin) })
-    val detail = api.detail(session(target.origin), target.thread.id, store::save)
-    onUi {
-      target.detail = detail
-      if (resetPage) target.page = null
+  private fun openThread(target: Screen.OpenThread, resetPage: Boolean = true) {
+    val cacheKey = "${target.origin}|${target.thread.id}"
+    if (target.detail == null) {
+      detailCache[cacheKey]?.let { cached ->
+        target.detail = cached
+        if (screen === target) render()
+      }
+    }
+    readWork("Loading thread…") { gen ->
+      val detail = apiFor(target.origin).detail(session(target.origin), target.thread.id, store::save)
+      onUi {
+        detailCache[cacheKey] = detail
+        target.detail = detail
+        if (resetPage) target.page = null
+        if (gen == screenGen && screen === target) {
+          loadingMessage = null
+          render()
+        }
+      }
     }
   }
 
-  private fun readUsage(target: Screen.Usage) = work("Loading usage…") {
-    val api = WatchApi(key = { store.proofKey(target.origin) })
-    val current = session(target.origin)
-    val windows = usageWindows(api.config(current, store::save))
-    val updated = session(target.origin)
-    onUi {
-      target.windows = windows
-      target.canReadUsage = updated.access.canReadUsage
+  private fun readUsage(target: Screen.Usage, forceRefresh: Boolean = false) {
+    if (!forceRefresh) {
+      configCache[target.origin]?.takeIf { !it.isExpired() }?.let { cached ->
+        target.windows = cached.windows
+        if (screen === target) render()
+      }
     }
-    if (updated.access.canReadUsage) {
-      val totals = usageTotals(api.usage(updated, store::save))
-      onUi { target.totals = totals }
+    readWork("Loading usage…") { gen ->
+      val current = session(target.origin)
+      val (configJson, usageJson) = apiFor(target.origin).usageBundle(current, store::save)
+      val windows = usageWindows(configJson)
+      val providers = providerChoices(configJson)
+      val totals = usageJson?.let(::usageTotals)
+      val updated = store.session(target.origin) ?: current
+      val cached = CachedConfig(providers, windows, System.currentTimeMillis())
+      onUi {
+        configCache[target.origin] = cached
+        target.windows = windows
+        target.canReadUsage = updated.access.canReadUsage
+        if (totals != null) target.totals = totals
+        if (gen == screenGen && screen === target) {
+          loadingMessage = null
+          render()
+        }
+      }
     }
   }
 
-  private fun readProviders(target: Screen.NewThread) = work("Loading models…") {
-    val api = WatchApi(key = { store.proofKey(target.origin) })
-    val providers = providerChoices(api.config(session(target.origin), store::save))
-    onUi { target.providers = providers }
+  private fun readProviders(target: Screen.NewThread, forceRefresh: Boolean = false) {
+    if (!forceRefresh) {
+      configCache[target.origin]?.takeIf { !it.isExpired() }?.let { cached ->
+        target.providers = cached.providers
+        if (screen === target) render()
+        return
+      }
+    }
+    readWork("Loading models…") { gen ->
+      val configJson = apiFor(target.origin).config(session(target.origin), store::save)
+      val providers = providerChoices(configJson)
+      val windows = usageWindows(configJson)
+      val cached = CachedConfig(providers, windows, System.currentTimeMillis())
+      onUi {
+        configCache[target.origin] = cached
+        target.providers = providers
+        if (gen == screenGen && screen === target) {
+          loadingMessage = null
+          render()
+        }
+      }
+    }
   }
 
   private fun launch(target: Screen.NewThread, provider: ProviderChoice, model: String) {
@@ -236,8 +367,8 @@ class WatchActivity : Activity() {
     val payload = target.pending ?: launchPayload(project, provider, model, target.draft).also {
       target.pending = it
     }
-    work("Starting thread…") {
-      val api = WatchApi(key = { store.proofKey(target.origin) })
+    mutateWork("Starting thread…") {
+      val api = apiFor(target.origin)
       val id = try {
         api.launch(session(target.origin), store::save, payload)
       } catch (_: ActionUnconfirmed) {
@@ -252,15 +383,18 @@ class WatchActivity : Activity() {
       )
       onUi { show(thread) }
       val detail = api.detail(session(target.origin), id, store::save)
-      onUi { thread.detail = detail }
+      onUi {
+        detailCache["${target.origin}|$id"] = detail
+        thread.detail = detail
+        if (screen === thread) render()
+      }
     }
   }
 
-  private fun createFolder(target: Screen.Folder) = work("Creating folder…") {
-    val api = WatchApi(key = { store.proofKey(target.origin) })
+  private fun createFolder(target: Screen.Folder) = mutateWork("Creating folder…") {
     val name = target.name
     try {
-      val result = api.newProject(session(target.origin), store::save, name)
+      val result = apiFor(target.origin).newProject(session(target.origin), store::save, name)
       val path = result.getString("workspaceRoot")
       onUi {
         target.createdPath = path
@@ -277,17 +411,20 @@ class WatchActivity : Activity() {
     refresh(origin)
   }
 
-  private fun older(target: Screen.OpenThread, cursor: String) = work("Loading earlier messages…") {
-    val api = WatchApi(key = { store.proofKey(target.origin) })
-    val page = api.older(session(target.origin), target.thread.id, cursor, store::save)
+  private fun older(target: Screen.OpenThread, cursor: String) = readWork("Loading earlier messages…") { gen ->
+    val page = apiFor(target.origin).older(session(target.origin), target.thread.id, cursor, store::save)
     onUi {
       target.page = page
-      scroll.scrollTo(0, 0)
+      if (gen == screenGen && screen === target) {
+        loadingMessage = null
+        scroll.scrollTo(0, 0)
+        render()
+      }
     }
   }
 
-  private fun send(target: Screen.OpenThread, action: ThreadAction) = work("Sending action…") {
-    val api = WatchApi(key = { store.proofKey(target.origin) })
+  private fun send(target: Screen.OpenThread, action: ThreadAction) = mutateWork("Sending action…") {
+    val api = apiFor(target.origin)
     try {
       api.dispatch(session(target.origin), action, store::save)
     } catch (error: ActionUnconfirmed) {
@@ -298,6 +435,7 @@ class WatchActivity : Activity() {
       throw error
     }
     onUi {
+      detailCache.remove("${target.origin}|${target.thread.id}")
       target.unconfirmed = null
       target.page = null
       target.detail = null
@@ -305,7 +443,11 @@ class WatchActivity : Activity() {
     }
     try {
       val detail = api.detail(session(target.origin), target.thread.id, store::save)
-      onUi { target.detail = detail }
+      onUi {
+        detailCache["${target.origin}|${target.thread.id}"] = detail
+        target.detail = detail
+        if (screen === target) render()
+      }
     } catch (_: Exception) {
       throw WatchIssue("Action accepted. Tap Refresh to load the updated thread.")
     }
@@ -316,14 +458,19 @@ class WatchActivity : Activity() {
   }
 
   private fun show(next: Screen) {
+    screenGen++
     screen = next
-    if (!busy) status = null
+    if (!mutating) {
+      loadingMessage = null
+      statusError = null
+    }
     scroll.scrollTo(0, 0)
     render()
   }
 
   private fun render() {
     content.removeAllViews()
+    statusSlot = null
     when (val current = screen) {
       Screen.Machines -> renderMachines()
       is Screen.Threads -> machines[current.origin]?.let(::renderThreads) ?: show(Screen.Machines)
@@ -343,34 +490,42 @@ class WatchActivity : Activity() {
   private fun renderMachines() {
     brandHeader()
     statusBanner()
-    if (machines.isEmpty() && status == null) {
+    if (machines.isEmpty() && loadingMessage == null && statusError == null) {
       note("Pair a machine to control your live coding environments.", center = true)
     }
     if (machines.isNotEmpty()) {
       sectionHeader("Environments")
       val list = groupedContainer()
-      machines.values.forEachIndexed { index, machine ->
-        if (index > 0) list.addView(hairlineDivider(marginStartDp = 12))
-        val (dotColor, summary, summaryColor) = when {
-          machine.issue != null -> Triple(
-            if (machine.issue.needsPairing) T3Theme.DANGER_FG else T3Theme.WARNING_FG,
-            machine.issue.message.orEmpty(),
-            if (machine.issue.needsPairing) T3Theme.DANGER_FG else T3Theme.WARNING_FG,
-          )
-          machine.snapshot != null -> {
-            val attention = machine.snapshot.attention
-            val text = when (attention) {
-              0 -> if (machine.snapshot.threads.isEmpty()) "No recent threads" else "All clear"
+      var index = 0
+      for (machine in machines.values) {
+        if (index++ > 0) list.addView(hairlineDivider(marginStartDp = 12))
+        val dotColor: Int
+        val summary: String
+        val summaryColor: Int
+        val issue = machine.issue
+        val snap = machine.snapshot
+        when {
+          issue != null -> {
+            val danger = issue.needsPairing
+            dotColor = if (danger) T3Theme.DANGER_FG else T3Theme.WARNING_FG
+            summary = issue.message.orEmpty()
+            summaryColor = dotColor
+          }
+          snap != null -> {
+            val attention = snap.attention
+            summary = when (attention) {
+              0 -> if (snap.threads.isEmpty()) "No recent threads" else "All clear"
               1 -> "1 needs attention"
               else -> "$attention need attention"
             }
-            Triple(
-              if (attention > 0) T3Theme.WARNING_FG else T3Theme.STATUS_CONNECTED,
-              text,
-              if (attention > 0) T3Theme.WARNING_FG else T3Theme.FOREGROUND_MUTED,
-            )
+            dotColor = if (attention > 0) T3Theme.WARNING_FG else T3Theme.STATUS_CONNECTED
+            summaryColor = if (attention > 0) T3Theme.WARNING_FG else T3Theme.FOREGROUND_MUTED
           }
-          else -> Triple(T3Theme.FOREGROUND_TERTIARY, "Tap to view threads", T3Theme.FOREGROUND_MUTED)
+          else -> {
+            dotColor = T3Theme.FOREGROUND_TERTIARY
+            summary = "Tap to view threads"
+            summaryColor = T3Theme.FOREGROUND_MUTED
+          }
         }
         list.addView(
           groupedRow(
@@ -383,8 +538,6 @@ class WatchActivity : Activity() {
         )
       }
       add(list, 6)
-    }
-    if (machines.isNotEmpty()) {
       action("Refresh", ButtonTone.Secondary, iconRes = R.drawable.ic_refresh) { refresh() }
     }
     action(
@@ -403,7 +556,7 @@ class WatchActivity : Activity() {
     }
     machineHeading(machine.machine.label, dotColor)
     machine.checkedAt?.let { checkedAt ->
-      val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(checkedAt)
+      val time = timeFormat.format(checkedAt)
       note(
         if (machine.issue == null) "Updated $time" else "Last updated $time",
         center = true,
@@ -451,25 +604,19 @@ class WatchActivity : Activity() {
       if (snapshot.threads.isEmpty()) {
         note("No recent threads.", center = true, top = 10)
       } else {
-        val groups = listOf(
-          "Needs attention" to snapshot.threads.filter { it.status.priority == 0 },
-          "Working" to snapshot.threads.filter { it.status.priority == 1 },
-          "Recent" to snapshot.threads.filter { it.status.priority >= 2 },
-        ).filter { it.second.isNotEmpty() }
-
-        for ((title, rows) in groups) {
-          sectionHeader(title)
-          val group = groupedContainer()
-          rows.forEachIndexed { index, thread ->
-            if (index > 0) group.addView(hairlineDivider(marginStartDp = 12))
-            group.addView(threadRowView(thread) {
-              val target = Screen.OpenThread(origin, thread)
-              show(target)
-              openThread(target)
-            })
+        val attentionRows = ArrayList<ThreadRow>()
+        val workingRows = ArrayList<ThreadRow>()
+        val recentRows = ArrayList<ThreadRow>()
+        for (thread in snapshot.threads) {
+          when (thread.status.priority) {
+            0 -> attentionRows.add(thread)
+            1 -> workingRows.add(thread)
+            else -> recentRows.add(thread)
           }
-          add(group, 6)
         }
+        renderThreadSection("Needs attention", origin, attentionRows)
+        renderThreadSection("Working", origin, workingRows)
+        renderThreadSection("Recent", origin, recentRows)
       }
       if (snapshot.total > snapshot.threads.size) {
         note("Showing ${snapshot.threads.size} of ${snapshot.total} threads.", center = true, top = 8)
@@ -479,6 +626,24 @@ class WatchActivity : Activity() {
     action("Manage machine", ButtonTone.Secondary, iconRes = R.drawable.ic_t3_settings, top = 10) {
       show(Screen.Manage(machine.machine))
     }
+  }
+
+  private fun renderThreadSection(title: String, origin: String, rows: List<ThreadRow>) {
+    if (rows.isEmpty()) return
+    sectionHeader(title)
+    val group = groupedContainer()
+    for (i in rows.indices) {
+      if (i > 0) group.addView(hairlineDivider(marginStartDp = 12))
+      val thread = rows[i]
+      group.addView(
+        threadRowView(thread) {
+          val target = Screen.OpenThread(origin, thread)
+          show(target)
+          openThread(target)
+        },
+      )
+    }
+    add(group, 6)
   }
 
   private fun renderAdd(target: Screen.Add) {
@@ -585,7 +750,7 @@ class WatchActivity : Activity() {
       val card = groupedContainer().apply { setPadding(dp(12), dp(10), dp(12), dp(10)) }
       card.addView(
         text(
-          NumberFormat.getCurrencyInstance(Locale.US).format(totals.estimatedUsd),
+          currencyFormat.format(totals.estimatedUsd),
           20,
           T3Theme.FOREGROUND,
           fontBold,
@@ -594,7 +759,7 @@ class WatchActivity : Activity() {
       )
       card.addView(
         text(
-          "${NumberFormat.getIntegerInstance().format(totals.tokens)} tokens",
+          "${integerFormat.format(totals.tokens)} tokens",
           12,
           T3Theme.FOREGROUND_MUTED,
           fontMedium,
@@ -620,9 +785,9 @@ class WatchActivity : Activity() {
         note("No provider limits reported.", center = true)
       } else {
         val card = groupedContainer()
-        windows.forEachIndexed { index, window ->
-          if (index > 0) card.addView(hairlineDivider(marginStartDp = 12))
-          card.addView(usageWindowRow(window))
+        for (i in windows.indices) {
+          if (i > 0) card.addView(hairlineDivider(marginStartDp = 12))
+          card.addView(usageWindowRow(windows[i]))
         }
         add(card, 6)
       }
@@ -634,7 +799,7 @@ class WatchActivity : Activity() {
       }
     }
     action("Refresh", ButtonTone.Secondary, iconRes = R.drawable.ic_refresh, top = 8) {
-      readUsage(target)
+      readUsage(target, forceRefresh = true)
     }
   }
 
@@ -662,10 +827,9 @@ class WatchActivity : Activity() {
       )
       addView(topRow)
 
-      // Horizontal remaining-quota track copied from UsageLimitsSection.tsx
       val track = LinearLayout(this@WatchActivity).apply {
         orientation = LinearLayout.HORIZONTAL
-        background = rounded(T3Theme.SUBTLE, 4, strokeColor = T3Theme.BORDER)
+        background = rounded(T3Theme.CARD, 4, strokeColor = T3Theme.BORDER)
       }
       val fillWeight = remaining.coerceIn(0, 100).toFloat()
       if (fillWeight > 0f) {
@@ -685,11 +849,8 @@ class WatchActivity : Activity() {
       window.resetsAt?.let { reset ->
         val instant = runCatching { Instant.parse(reset) }.getOrNull()
         if (instant != null) {
-          val formatted = DateTimeFormatter.ofPattern("MMM d, HH:mm")
-            .withZone(ZoneId.systemDefault())
-            .format(instant)
           addView(
-            text("Resets $formatted", 11, T3Theme.FOREGROUND_TERTIARY, fontRegular).apply {
+            text("Resets ${resetFormatter.format(instant)}", 11, T3Theme.FOREGROUND_TERTIARY, fontRegular).apply {
               setPadding(0, dp(4), 0, 0)
             },
           )
@@ -709,19 +870,22 @@ class WatchActivity : Activity() {
       } else {
         sectionHeader("Project")
         val list = groupedContainer()
-        target.projects.forEachIndexed { index, item ->
-          if (index > 0) list.addView(hairlineDivider(marginStartDp = 12))
-          list.addView(groupedRow(item.title, showChevron = true) {
-            target.project = item
-            val preferred = item.defaultModel
-            val configuredModel = preferred?.textOrNull("model")
-            val configuredProvider = preferred?.textOrNull("instanceId") ?: preferred?.textOrNull("provider")
-            target.provider = target.providers?.firstOrNull {
-              it.instanceId == configuredProvider && configuredModel in it.models
-            }
-            target.model = configuredModel.takeIf { target.provider != null }
-            show(target)
-          })
+        for (i in target.projects.indices) {
+          if (i > 0) list.addView(hairlineDivider(marginStartDp = 12))
+          val item = target.projects[i]
+          list.addView(
+            groupedRow(item.title, showChevron = true) {
+              target.project = item
+              val preferred = item.defaultModel
+              val configuredModel = preferred?.textOrNull("model")
+              val configuredProvider = preferred?.textOrNull("instanceId") ?: preferred?.textOrNull("provider")
+              target.provider = target.providers?.firstOrNull {
+                it.instanceId == configuredProvider && configuredModel in it.models
+              }
+              target.model = configuredModel.takeIf { target.provider != null }
+              show(target)
+            },
+          )
         }
         add(list, 6)
       }
@@ -736,20 +900,23 @@ class WatchActivity : Activity() {
     when {
       provider == null -> {
         val providers = target.providers
-        if (providers.isNullOrEmpty() && !busy) {
+        if (providers.isNullOrEmpty() && loadingMessage == null) {
           noticeCard("No available models that support approval-required mode.")
           action("Reload models", ButtonTone.Secondary, iconRes = R.drawable.ic_refresh) {
-            readProviders(target)
+            readProviders(target, forceRefresh = true)
           }
         } else if (!providers.isNullOrEmpty()) {
           sectionHeader("Provider")
           val list = groupedContainer()
-          providers.forEachIndexed { index, item ->
-            if (index > 0) list.addView(hairlineDivider(marginStartDp = 12))
-            list.addView(groupedRow(item.label, showChevron = true) {
-              target.provider = item
-              show(target)
-            })
+          for (i in providers.indices) {
+            if (i > 0) list.addView(hairlineDivider(marginStartDp = 12))
+            val item = providers[i]
+            list.addView(
+              groupedRow(item.label, showChevron = true) {
+                target.provider = item
+                show(target)
+              },
+            )
           }
           add(list, 6)
         }
@@ -761,12 +928,15 @@ class WatchActivity : Activity() {
       model == null -> {
         sectionHeader(provider.label)
         val list = groupedContainer()
-        provider.models.forEachIndexed { index, slug ->
-          if (index > 0) list.addView(hairlineDivider(marginStartDp = 12))
-          list.addView(groupedRow(slug, showChevron = true) {
-            target.model = slug
-            show(target)
-          })
+        for (i in provider.models.indices) {
+          if (i > 0) list.addView(hairlineDivider(marginStartDp = 12))
+          val slug = provider.models[i]
+          list.addView(
+            groupedRow(slug, showChevron = true) {
+              target.model = slug
+              show(target)
+            },
+          )
         }
         add(list, 6)
         action("Change provider", ButtonTone.Secondary, top = 8) {
@@ -779,7 +949,7 @@ class WatchActivity : Activity() {
         note("Approval required · Project folder", center = true, color = T3Theme.FOREGROUND_TERTIARY)
         val pending = target.pending != null
         val draft = formField("First message", target.draft, secret = false, multiline = true)
-        draft.isEnabled = !pending && !busy
+        draft.isEnabled = !pending && !mutating
         action(if (pending) "Retry start" else "Start thread", ButtonTone.Primary, top = 10) {
           target.draft = draft.text.toString().trim()
           if (target.draft.isBlank()) {
@@ -873,8 +1043,8 @@ class WatchActivity : Activity() {
     if (page.rows.isEmpty()) {
       note("No messages on this page.", center = true, top = 10)
     }
-    for (row in page.rows.asReversed()) {
-      renderMessageRow(row)
+    for (i in page.rows.size - 1 downTo 0) {
+      renderMessageRow(page.rows[i])
     }
     page.olderCursor?.let { cursor ->
       action("Earlier messages", ButtonTone.Secondary, top = 10) { older(target, cursor) }
@@ -882,7 +1052,7 @@ class WatchActivity : Activity() {
   }
 
   private fun renderMessageRow(row: ConversationRow) {
-    val clipped = row.text.take(12000)
+    val clipped = if (row.text.length > 12000) row.text.substring(0, 12000) else row.text
     when (row.role) {
       MessageRole.User, MessageRole.QueuedUser -> {
         val bubble = LinearLayout(this).apply {
@@ -898,9 +1068,7 @@ class WatchActivity : Activity() {
             },
           )
         }
-        bubble.addView(
-          text(clipped, 13, T3Theme.FOREGROUND, fontRegular).apply { setTextIsSelectable(true) },
-        )
+        bubble.addView(text(clipped, 13, T3Theme.FOREGROUND, fontRegular))
         content.addView(
           bubble,
           LinearLayout.LayoutParams(-1, -2).apply {
@@ -914,7 +1082,6 @@ class WatchActivity : Activity() {
           addView(text("Proposed plan", 13, T3Theme.FOREGROUND, fontBold))
           addView(
             text(clipped, 13, T3Theme.FOREGROUND, fontRegular).apply {
-              setTextIsSelectable(true)
               setPadding(0, dp(4), 0, 0)
             },
           )
@@ -930,7 +1097,6 @@ class WatchActivity : Activity() {
           )
           addView(
             text(clipped, 13, T3Theme.FOREGROUND, fontRegular).apply {
-              setTextIsSelectable(true)
               setPadding(0, dp(3), 0, 0)
             },
           )
@@ -944,7 +1110,6 @@ class WatchActivity : Activity() {
           addView(text("Assistant", 11, T3Theme.FOREGROUND_MUTED, fontMedium))
           addView(
             text(clipped, 13, T3Theme.FOREGROUND, fontRegular).apply {
-              setTextIsSelectable(true)
               setPadding(0, dp(2), 0, 0)
             },
           )
@@ -1081,8 +1246,11 @@ class WatchActivity : Activity() {
     }
     add(card, 8)
     statusBanner()
-    val tone = if (confirm.action.label in setOf("Decline", "Stop run")) ButtonTone.Danger
-    else ButtonTone.Primary
+    val tone = if (confirm.action.label == "Decline" || confirm.action.label == "Stop run") {
+      ButtonTone.Danger
+    } else {
+      ButtonTone.Primary
+    }
     action(confirm.action.label, tone, top = 10) { send(confirm.target, confirm.action) }
   }
 
@@ -1095,7 +1263,7 @@ class WatchActivity : Activity() {
     row.addView(
       ImageView(this).apply {
         setImageResource(R.drawable.ic_t3_mark)
-        imageTintList = ColorStateList.valueOf(T3Theme.FOREGROUND)
+        imageTintList = fgTint
       },
       LinearLayout.LayoutParams(dp(26), dp(16)),
     )
@@ -1137,16 +1305,16 @@ class WatchActivity : Activity() {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
       background = rounded(T3Theme.CARD, 16, strokeColor = T3Theme.BORDER)
-      foreground = RippleDrawable(ColorStateList.valueOf(T3Theme.RIPPLE), null, rounded(Color.WHITE, 16))
+      foreground = RippleDrawable(rippleTint, null, rounded(Color.WHITE, 16))
       setPadding(dp(8), dp(5), dp(11), dp(5))
       minimumHeight = dp(32)
-      isEnabled = !busy
-      alpha = if (busy) 0.5f else 1f
-      setOnClickListener { if (!busy) onClick() }
+      isEnabled = !mutating
+      alpha = if (mutating) 0.5f else 1f
+      setOnClickListener { if (!mutating) onClick() }
       addView(
         ImageView(this@WatchActivity).apply {
           setImageResource(R.drawable.ic_arrow_back)
-          imageTintList = ColorStateList.valueOf(T3Theme.FOREGROUND_MUTED)
+          imageTintList = mutedTint
         },
         LinearLayout.LayoutParams(dp(14), dp(14)),
       )
@@ -1198,11 +1366,11 @@ class WatchActivity : Activity() {
     gravity = Gravity.CENTER_VERTICAL
     minimumHeight = dp(46)
     setPadding(dp(12), dp(9), dp(10), dp(9))
-    foreground = RippleDrawable(ColorStateList.valueOf(T3Theme.RIPPLE), null, rounded(Color.WHITE, 0))
-    isEnabled = !busy
-    alpha = if (busy) 0.55f else 1f
-    contentDescription = listOfNotNull(title, subtitle).joinToString(", ")
-    setOnClickListener { if (!busy) onClick() }
+    foreground = RippleDrawable(rippleTint, null, rounded(Color.WHITE, 0))
+    isEnabled = !mutating
+    alpha = if (mutating) 0.55f else 1f
+    contentDescription = if (subtitle != null) "$title, $subtitle" else title
+    setOnClickListener { if (!mutating) onClick() }
 
     if (leading != null) {
       addView(leading, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
@@ -1230,7 +1398,7 @@ class WatchActivity : Activity() {
       addView(
         ImageView(this@WatchActivity).apply {
           setImageResource(R.drawable.ic_chevron_right)
-          imageTintList = ColorStateList.valueOf(T3Theme.CHEVRON)
+          imageTintList = chevronTint
         },
         LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginStart = dp(4) },
       )
@@ -1244,11 +1412,15 @@ class WatchActivity : Activity() {
       gravity = Gravity.CENTER_VERTICAL
       minimumHeight = dp(50)
       setPadding(dp(12), dp(8), dp(10), dp(9))
-      foreground = RippleDrawable(ColorStateList.valueOf(T3Theme.RIPPLE), null, rounded(Color.WHITE, 0))
-      isEnabled = !busy
-      alpha = if (busy) 0.55f else 1f
-      contentDescription = listOfNotNull(thread.title, thread.status.label, thread.project).joinToString(", ")
-      setOnClickListener { if (!busy) open() }
+      foreground = RippleDrawable(rippleTint, null, rounded(Color.WHITE, 0))
+      isEnabled = !mutating
+      alpha = if (mutating) 0.55f else 1f
+      contentDescription = if (thread.project != null) {
+        "${thread.title}, ${thread.status.label}, ${thread.project}"
+      } else {
+        "${thread.title}, ${thread.status.label}"
+      }
+      setOnClickListener { if (!mutating) open() }
 
       val col = LinearLayout(this@WatchActivity).apply {
         orientation = LinearLayout.VERTICAL
@@ -1284,7 +1456,7 @@ class WatchActivity : Activity() {
       addView(
         ImageView(this@WatchActivity).apply {
           setImageResource(R.drawable.ic_chevron_right)
-          imageTintList = ColorStateList.valueOf(T3Theme.CHEVRON)
+          imageTintList = chevronTint
         },
         LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginStart = dp(4) },
       )
@@ -1292,22 +1464,11 @@ class WatchActivity : Activity() {
   }
 
   private fun statusDot(color: Int, halo: Boolean, dotDp: Int = 8): View {
-    val haloDp = dotDp + 4
-    val boxDp = if (halo) haloDp + 2 else dotDp
-    return FrameLayout(this).apply {
-      layoutParams = LinearLayout.LayoutParams(dp(boxDp), dp(boxDp))
-      if (halo) {
-        addView(
-          View(this@WatchActivity).apply {
-            background = rounded(T3Theme.withAlpha(color, 0.28f), haloDp)
-          },
-          FrameLayout.LayoutParams(dp(haloDp), dp(haloDp), Gravity.CENTER),
-        )
-      }
-      addView(
-        View(this@WatchActivity).apply { background = rounded(color, dotDp) },
-        FrameLayout.LayoutParams(dp(dotDp), dp(dotDp), Gravity.CENTER),
-      )
+    val boxDp = if (halo) dotDp + 6 else dotDp
+    val px = dp(boxDp)
+    return View(this).apply {
+      layoutParams = LinearLayout.LayoutParams(px, px)
+      background = DotDrawable(color, halo, dp(dotDp) * 0.5f, dp(dotDp + 4) * 0.5f)
     }
   }
 
@@ -1319,33 +1480,49 @@ class WatchActivity : Activity() {
   }
 
   private fun statusBanner() {
-    val message = status ?: return
-    if (busy) {
-      note(message, center = true, color = T3Theme.FOREGROUND_MUTED, top = 5)
-    } else {
-      noticeCard(message)
+    val slot = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    statusSlot = slot
+    add(slot, 0)
+    updateStatusSlot()
+  }
+
+  private fun updateStatusSlot() {
+    val slot = statusSlot ?: return
+    slot.removeAllViews()
+    val loading = loadingMessage
+    val err = statusError
+    when {
+      loading != null -> slot.addView(
+        text(loading, 12, T3Theme.FOREGROUND_MUTED, fontRegular).apply { gravity = Gravity.CENTER },
+        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) },
+      )
+      err != null -> slot.addView(
+        buildNoticeCard(err, danger = false),
+        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) },
+      )
     }
   }
 
   private fun noticeCard(message: String, danger: Boolean = false) {
-    val card = LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      background = rounded(
-        if (danger) T3Theme.DANGER_BG else T3Theme.WARNING_BG,
-        14,
-        strokeColor = if (danger) T3Theme.DANGER_BORDER else T3Theme.WARNING_BORDER,
-      )
-      setPadding(dp(10), dp(7), dp(10), dp(7))
-      addView(
-        text(
-          message,
-          12,
-          if (danger) T3Theme.DANGER_FG else T3Theme.WARNING_FG,
-          fontMedium,
-        ),
-      )
-    }
-    add(card, 6)
+    add(buildNoticeCard(message, danger), 6)
+  }
+
+  private fun buildNoticeCard(message: String, danger: Boolean): LinearLayout = LinearLayout(this).apply {
+    orientation = LinearLayout.VERTICAL
+    background = rounded(
+      if (danger) T3Theme.DANGER_BG else T3Theme.WARNING_BG,
+      14,
+      strokeColor = if (danger) T3Theme.DANGER_BORDER else T3Theme.WARNING_BORDER,
+    )
+    setPadding(dp(10), dp(7), dp(10), dp(7))
+    addView(
+      text(
+        message,
+        12,
+        if (danger) T3Theme.DANGER_FG else T3Theme.WARNING_FG,
+        fontMedium,
+      ),
+    )
   }
 
   private fun heading(value: String) {
@@ -1398,12 +1575,25 @@ class WatchActivity : Activity() {
     iconRes: Int? = null,
     onClick: () -> Unit,
   ): View {
-    val (bgColor, fgColor, borderColor) = when (tone) {
-      ButtonTone.Primary -> Triple(T3Theme.PRIMARY, T3Theme.PRIMARY_FG, null)
-      ButtonTone.Contrast -> Triple(T3Theme.CONTRAST, T3Theme.CONTRAST_FG, null)
-      ButtonTone.Secondary -> Triple(T3Theme.GROUPED_CARD, T3Theme.FOREGROUND, T3Theme.BORDER)
-      ButtonTone.Danger -> Triple(T3Theme.DANGER_BG, T3Theme.DANGER_FG, T3Theme.DANGER_BORDER)
-      ButtonTone.Text -> Triple(Color.TRANSPARENT, T3Theme.PRIMARY_TEXT, null)
+    val bgColor: Int
+    val fgColor: Int
+    val borderColor: Int?
+    when (tone) {
+      ButtonTone.Primary -> {
+        bgColor = T3Theme.PRIMARY
+        fgColor = T3Theme.PRIMARY_FG
+        borderColor = null
+      }
+      ButtonTone.Secondary -> {
+        bgColor = T3Theme.GROUPED_CARD
+        fgColor = T3Theme.FOREGROUND
+        borderColor = T3Theme.BORDER
+      }
+      ButtonTone.Danger -> {
+        bgColor = T3Theme.DANGER_BG
+        fgColor = T3Theme.DANGER_FG
+        borderColor = T3Theme.DANGER_BORDER
+      }
     }
     return LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
@@ -1411,11 +1601,11 @@ class WatchActivity : Activity() {
       minimumHeight = dp(44)
       setPadding(dp(12), dp(8), dp(12), dp(8))
       background = rounded(bgColor, 22, strokeColor = borderColor)
-      foreground = RippleDrawable(ColorStateList.valueOf(T3Theme.RIPPLE), null, rounded(Color.WHITE, 22))
-      isEnabled = !busy
-      alpha = if (busy) 0.5f else 1f
+      foreground = RippleDrawable(rippleTint, null, rounded(Color.WHITE, 22))
+      isEnabled = !mutating
+      alpha = if (mutating) 0.5f else 1f
       contentDescription = value
-      setOnClickListener { if (!busy) onClick() }
+      setOnClickListener { if (!mutating) onClick() }
 
       if (iconRes != null) {
         addView(
@@ -1452,11 +1642,11 @@ class WatchActivity : Activity() {
       typeface = fontRegular
       setTextColor(T3Theme.FOREGROUND)
       setHintTextColor(T3Theme.FOREGROUND_TERTIARY)
-      background = rounded(T3Theme.INPUT, 14, strokeColor = T3Theme.INPUT_BORDER)
+      background = rounded(T3Theme.CARD, 14, strokeColor = T3Theme.INPUT_BORDER)
       setPadding(dp(11), dp(9), dp(11), dp(9))
       setOnFocusChangeListener { view, hasFocus ->
         view.background = rounded(
-          T3Theme.INPUT,
+          T3Theme.CARD,
           14,
           strokeColor = if (hasFocus) T3Theme.PRIMARY else T3Theme.INPUT_BORDER,
         )
@@ -1481,14 +1671,11 @@ class WatchActivity : Activity() {
     textSize = 13f
     typeface = fontMedium
     setTextColor(T3Theme.FOREGROUND)
-    buttonTintList = ColorStateList(
-      arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-      intArrayOf(T3Theme.PRIMARY, T3Theme.FOREGROUND_TERTIARY),
-    )
+    buttonTintList = checkBoxTint
     setPadding(dp(6), dp(10), dp(10), dp(10))
     minimumHeight = dp(44)
     isChecked = checked
-    isEnabled = !busy
+    isEnabled = !mutating
   }
 
   private fun hideKeyboard(view: View) {
@@ -1506,9 +1693,48 @@ class WatchActivity : Activity() {
     if (strokeColor != null) setStroke(dp(1), strokeColor)
   }
 
-  private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
+  private fun dp(value: Int) = (value * density + 0.5f).toInt()
 
-  private enum class ButtonTone { Primary, Contrast, Secondary, Danger, Text }
+  private class DotDrawable(
+    private val color: Int,
+    private val halo: Boolean,
+    private val dotRadius: Float,
+    private val haloRadius: Float,
+  ) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun draw(canvas: Canvas) {
+      val cx = bounds.exactCenterX()
+      val cy = bounds.exactCenterY()
+      if (halo) {
+        paint.color = (0x47 shl 24) or (color and 0x00FFFFFF)
+        canvas.drawCircle(cx, cy, haloRadius, paint)
+      }
+      paint.color = color
+      canvas.drawCircle(cx, cy, dotRadius, paint)
+    }
+
+    override fun setAlpha(alpha: Int) {
+      paint.alpha = alpha
+    }
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {
+      paint.colorFilter = colorFilter
+    }
+
+    @Deprecated("Required by Drawable")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+  }
+
+  private enum class ButtonTone { Primary, Secondary, Danger }
+
+  private class CachedConfig(
+    val providers: List<ProviderChoice>,
+    val windows: List<UsageWindow>,
+    val fetchedAtMs: Long,
+  ) {
+    fun isExpired(): Boolean = System.currentTimeMillis() - fetchedAtMs > CONFIG_TTL_MS
+  }
 
   private sealed interface Screen {
     data object Machines : Screen
@@ -1567,6 +1793,7 @@ class WatchActivity : Activity() {
   )
 
   private companion object {
-    val worker = Executors.newSingleThreadExecutor()
+    const val CONFIG_TTL_MS = 30_000L
+    val worker = Executors.newFixedThreadPool(4)
   }
 }

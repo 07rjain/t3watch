@@ -1,6 +1,6 @@
 # T3 Watch standalone prototype
 
-T3 Watch 0.4.0 runs on Wear OS 3 or later. Install the APK directly on
+T3 Watch 0.5.0 runs on Wear OS 3 or later. Install the APK directly on
 the watch. It pairs with each T3 Code machine and puts threads that need your
 attention first. Tap a thread to read the latest messages, then choose **Earlier
 messages** to page back. Attachment names appear with their messages. Open the
@@ -33,7 +33,7 @@ make the totals incomplete.
 
    ```sh
    adb connect WATCH_IP:CONNECTION_PORT
-   adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.4.0.apk
+   adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.5.0.apk
    ```
 
 4. Open **T3 Watch** from the watch's app list. Turn off Wireless debugging when

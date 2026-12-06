@@ -16,7 +16,7 @@ internal class Pairing(val origin: String, val code: String) {
       require(value.length <= 4096) { "The pairing link is too long." }
 
       val link = URI(if (value.contains("://")) value else "https://$value")
-      val url = if (link.scheme?.matches(Regex("t3code(?:-[a-z]+)?")) == true && link.host == "pair") {
+      val url = if (isAppPairScheme(link.scheme) && link.host == "pair") {
         require(link.rawUserInfo == null)
         URI(parameter(link.rawQuery, "pairingUrl") ?: "")
       } else {
@@ -34,7 +34,7 @@ internal class Pairing(val origin: String, val code: String) {
       val code = parameter(url.rawFragment, "token") ?: parameter(url.rawQuery, "token")
         ?: pairingCode
       val normalized = code.trim().uppercase(Locale.ROOT)
-      require(normalized.matches(Regex("[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{12}"))) {
+      require(isValidPairingCode(normalized)) {
         "Enter the 12-character code from the machine."
       }
       return Pairing(origin, normalized)
@@ -42,10 +42,32 @@ internal class Pairing(val origin: String, val code: String) {
   }
 }
 
+private fun isAppPairScheme(scheme: String?): Boolean {
+  if (scheme == null) return false
+  if (scheme == "t3code") return true
+  if (scheme.length <= 7 || !scheme.startsWith("t3code-")) return false
+  for (i in 7 until scheme.length) {
+    if (scheme[i] !in 'a'..'z') return false
+  }
+  return true
+}
+
+private fun isValidPairingCode(code: String): Boolean {
+  if (code.length != 12) return false
+  for (i in 0 until 12) {
+    val c = code[i]
+    val ok = (c in '2'..'9') || (c in 'A'..'H') || (c in 'J'..'N') || (c in 'P'..'Z')
+    if (!ok) return false
+  }
+  return true
+}
+
 internal fun httpsOrigin(uri: URI): String {
   val host = uri.host
-  require(uri.scheme.equals("https", ignoreCase = true) && host != null &&
-    uri.rawUserInfo == null && (uri.port == -1 || uri.port in 1..65535)) {
+  require(
+    uri.scheme.equals("https", ignoreCase = true) && host != null &&
+      uri.rawUserInfo == null && (uri.port == -1 || uri.port in 1..65535),
+  ) {
     "Use the machine’s HTTPS address."
   }
   return URI(
@@ -54,12 +76,21 @@ internal fun httpsOrigin(uri: URI): String {
   ).toString()
 }
 
-private fun parameter(query: String?, name: String): String? =
-  query?.split('&')?.firstNotNullOfOrNull { entry ->
-    val parts = entry.split('=', limit = 2)
-    if (parts.size == 2 && URLDecoder.decode(parts[0], "UTF-8") == name) {
-      URLDecoder.decode(parts[1], "UTF-8").trim().ifEmpty { null }
-    } else {
-      null
+private fun parameter(query: String?, name: String): String? {
+  if (query.isNullOrEmpty()) return null
+  var start = 0
+  val len = query.length
+  while (start <= len) {
+    val amp = query.indexOf('&', start).let { if (it == -1) len else it }
+    val eq = query.indexOf('=', start)
+    if (eq in (start + 1) until amp) {
+      val key = URLDecoder.decode(query.substring(start, eq), "UTF-8")
+      if (key == name) {
+        val value = URLDecoder.decode(query.substring(eq + 1, amp), "UTF-8").trim()
+        if (value.isNotEmpty()) return value
+      }
     }
+    start = amp + 1
   }
+  return null
+}

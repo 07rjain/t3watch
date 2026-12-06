@@ -2,15 +2,15 @@
 
 Standalone Wear OS 3+ client for [T3 Code](https://github.com/pingdotgg/t3code). Pair multiple T3 Code machines over HTTPS with DPoP proof-of-possession auth, triage threads from your wrist, approve tool calls once, reply or queue messages, start new threads, and check live provider limits.
 
-## Download (`v0.4.0`)
+## Download (`v0.5.0`)
 
-- **APK**: [T3-Watch-Standalone-0.4.0.apk](https://github.com/07rjain/t3watch/releases/download/v0.4.0/T3-Watch-Standalone-0.4.0.apk) (3,262,454 bytes · Wear OS 3+ / API 30+)
-- **SHA-256**: `be10a8fdd85939c7bd2769a177b70c29d069e9006437659d627db54fb0104e34`
+- **APK**: [T3-Watch-Standalone-0.5.0.apk](https://github.com/07rjain/t3watch/releases/download/v0.5.0/T3-Watch-Standalone-0.5.0.apk) (140,359 bytes / 137 KB · Wear OS 3+ / API 30+ · zero third-party runtime dependencies)
+- **SHA-256**: `02c6478e958063f2a169d75a84f265710074d7fcb174c0ea8614df4efc4efb8a`
 
 Verify the download before installing:
 
 ```sh
-echo "be10a8fdd85939c7bd2769a177b70c29d069e9006437659d627db54fb0104e34  T3-Watch-Standalone-0.4.0.apk" | sha256sum -c -
+echo "02c6478e958063f2a169d75a84f265710074d7fcb174c0ea8614df4efc4efb8a  T3-Watch-Standalone-0.5.0.apk" | sha256sum -c -
 ```
 
 ## Features
@@ -35,7 +35,7 @@ echo "be10a8fdd85939c7bd2769a177b70c29d069e9006437659d627db54fb0104e34  T3-Watch
 
    ```sh
    adb connect WATCH_IP:CONNECTION_PORT
-   adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.4.0.apk
+   adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.5.0.apk
    ```
 
 4. Launch **T3 Watch** on your watch and disable Wireless debugging when finished. Upgrading with `adb install -r` keeps existing machine pairings.
