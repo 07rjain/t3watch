@@ -32,10 +32,13 @@ import android.view.Gravity
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.OvershootInterpolator
 import android.view.inputmethod.InputMethodManager
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageView
@@ -90,8 +93,10 @@ class WatchActivity : Activity() {
       }
     }.getOrNull()
   }
-  private val installedVersion: String by lazy { installedInfo?.versionName ?: "0.7.0" }
+  private val installedVersion: String by lazy { installedInfo?.versionName ?: "0.7.1" }
   private val installedBuild: Long by lazy { installedInfo?.longVersionCode ?: 0L }
+  private var backCallback: OnBackInvokedCallback? = null
+  private var backCallbackRegistered = false
 
   private val installReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -166,10 +171,13 @@ class WatchActivity : Activity() {
       val side = if (round) (resources.displayMetrics.widthPixels * 0.11f).toInt() else dp(12)
       setPadding(side, dp(if (round) 28 else 12), side, dp(if (round) 46 else 18))
     }
+    val rotaryFactor = ViewConfiguration.get(this).scaledVerticalScrollFactor
     scroll = ScrollView(this).apply {
       isFillViewport = true
       isFocusable = true
       isFocusableInTouchMode = true
+      isVerticalScrollBarEnabled = true
+      overScrollMode = View.OVER_SCROLL_ALWAYS
       setBackgroundColor(T3Theme.SCREEN)
       setOnApplyWindowInsetsListener { view, insets ->
         val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
@@ -180,7 +188,7 @@ class WatchActivity : Activity() {
         if (event.action == MotionEvent.ACTION_SCROLL &&
           event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)
         ) {
-          val delta = (-event.getAxisValue(MotionEvent.AXIS_SCROLL) * dp(48)).toInt()
+          val delta = (-event.getAxisValue(MotionEvent.AXIS_SCROLL) * rotaryFactor).toInt()
           (view as ScrollView).smoothScrollBy(0, delta)
           true
         } else {
@@ -191,6 +199,9 @@ class WatchActivity : Activity() {
     }
     setContentView(scroll)
     scroll.requestFocus()
+    if (Build.VERSION.SDK_INT >= 33) {
+      backCallback = OnBackInvokedCallback { handleBackNavigation() }
+    }
     if (DistributionConfig.SUPPORTS_SELF_UPDATE) {
       File(cacheDir, UPDATE_APK_NAME).delete()
       val installFilter = IntentFilter(ACTION_INSTALL_RESULT)
@@ -228,18 +239,36 @@ class WatchActivity : Activity() {
   }
 
   override fun onDestroy() {
+    if (Build.VERSION.SDK_INT >= 33 && backCallbackRegistered) {
+      backCallback?.let { runCatching { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) } }
+      backCallbackRegistered = false
+    }
     if (DistributionConfig.SUPPORTS_SELF_UPDATE) {
       runCatching { unregisterReceiver(installReceiver) }
     }
     super.onDestroy()
   }
 
-  @Suppress("DEPRECATION")
-  @Deprecated("Used with the manifest’s opt-out from predictive back.")
-  override fun onBackPressed() {
-    if (mutating) return
+  private fun syncBackCallback() {
+    if (Build.VERSION.SDK_INT < 33) return
+    val callback = backCallback ?: return
+    val shouldIntercept = screen !== Screen.Machines || mutating
+    if (shouldIntercept && !backCallbackRegistered) {
+      onBackInvokedDispatcher.registerOnBackInvokedCallback(
+        OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+        callback,
+      )
+      backCallbackRegistered = true
+    } else if (!shouldIntercept && backCallbackRegistered) {
+      onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
+      backCallbackRegistered = false
+    }
+  }
+
+  private fun handleBackNavigation(): Boolean {
+    if (mutating) return true
     when (val current = screen) {
-      Screen.Machines -> super.onBackPressed()
+      Screen.Machines -> return false
       is Screen.Manage -> show(Screen.Threads(current.machine.origin), back = true)
       is Screen.OpenThread -> backToThreads(current.origin)
       is Screen.Actions -> show(current.target, back = true)
@@ -250,6 +279,13 @@ class WatchActivity : Activity() {
       is Screen.NewThread -> show(Screen.Threads(current.origin), back = true)
       else -> show(Screen.Machines, back = true)
     }
+    return true
+  }
+
+  @Suppress("DEPRECATION")
+  @Deprecated("Fallback for API 30-32 before OnBackInvokedDispatcher.")
+  override fun onBackPressed() {
+    if (!handleBackNavigation()) super.onBackPressed()
   }
 
   private fun apiFor(origin: String, createKey: Boolean = false) =
@@ -804,6 +840,7 @@ class WatchActivity : Activity() {
   }
 
   private fun render() {
+    syncBackCallback()
     content.removeAllViews()
     statusSlot = null
     when (val current = screen) {

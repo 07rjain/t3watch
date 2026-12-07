@@ -1,6 +1,6 @@
 # Tick (Wear OS Companion for T3 Code)
 
-Tick 0.7.0 runs on Wear OS 3 or later. Install the Direct APK on
+Tick 0.7.1 runs on Wear OS 3 or later. Install the Direct APK on
 the watch (or build the `play` `.aab` flavor for Google Play under `wtf.subdomain.tickwatch`). It pairs with each T3 Code machine and puts threads that need your
 attention first. Tap a thread to read the latest messages, then choose **Earlier
 messages** to page back. Attachment names appear with their messages. Open the
@@ -33,7 +33,7 @@ make the totals incomplete.
 
    ```sh
    adb connect WATCH_IP:CONNECTION_PORT
-   adb -s WATCH_IP:CONNECTION_PORT install -r Tick-0.7.0-direct.apk
+   adb -s WATCH_IP:CONNECTION_PORT install -r Tick-0.7.1-direct.apk
    ```
 
 4. Open **T3 Watch** from the watch's app list. Turn off Wireless debugging when

@@ -4,9 +4,10 @@
 
     <application
         android:allowBackup="false"
-        android:enableOnBackInvokedCallback="false"
-        android:icon="@drawable/watch_icon"
+        android:enableOnBackInvokedCallback="true"
+        android:icon="@mipmap/ic_launcher"
         android:label="Tick"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
         android:usesCleartextTraffic="false">
         <meta-data android:name="com.google.android.wearable.standalone" android:value="true" />

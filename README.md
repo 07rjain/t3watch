@@ -4,16 +4,16 @@
 
 Website: **[https://tickwatch.subdomain.wtf](https://tickwatch.subdomain.wtf)** · Privacy policy: **[/privacy](https://tickwatch.subdomain.wtf/privacy)**
 
-## Download (`v0.7.0`)
+## Download (`v0.7.1`)
 
-- **Direct APK** (sideload / upgrades `0.3.0`–`0.6.0` in place): [Tick-0.7.0-direct.apk](https://github.com/07rjain/t3watch/releases/download/v0.7.0/Tick-0.7.0-direct.apk) (`169,031 bytes` / `165 KB` · Wear OS 3+ / API 30+ · zero third-party runtime dependencies)
-- **SHA-256**: `9c90d27d2866653ff60ebbfe20503c2aabf1c0d954c931a5cd440993a6f51da0`
-- **Google Play AAB** (`wtf.subdomain.tickwatch`, no `REQUEST_INSTALL_PACKAGES`): [Tick-0.7.0-play-unsigned.aab](https://github.com/07rjain/t3watch/releases/download/v0.7.0/Tick-0.7.0-play-unsigned.aab) (`163,246 bytes` / `159 KB`)
+- **Direct APK** (sideload / upgrades `0.3.0`–`0.6.0` in place): [Tick-0.7.1-direct.apk](https://github.com/07rjain/t3watch/releases/download/v0.7.1/Tick-0.7.1-direct.apk) (`169,199 bytes` / `165 KB` · Wear OS 3+ / API 30+ · zero third-party runtime dependencies)
+- **SHA-256**: `dfa9766598910a32b5492c39304887dc1092f8e1e3e87a61952e190e78f47ebe`
+- **Google Play AAB** (`wtf.subdomain.tickwatch`, no `REQUEST_INSTALL_PACKAGES`): [Tick-0.7.1-play-unsigned.aab](https://github.com/07rjain/t3watch/releases/download/v0.7.1/Tick-0.7.1-play-unsigned.aab) (`163,246 bytes` / `159 KB`)
 
 Verify the Direct APK before installing:
 
 ```sh
-echo "9c90d27d2866653ff60ebbfe20503c2aabf1c0d954c931a5cd440993a6f51da0  Tick-0.7.0-direct.apk" | sha256sum -c -
+echo "dfa9766598910a32b5492c39304887dc1092f8e1e3e87a61952e190e78f47ebe  Tick-0.7.1-direct.apk" | sha256sum -c -
 ```
 
 ## Features
@@ -30,7 +30,7 @@ echo "9c90d27d2866653ff60ebbfe20503c2aabf1c0d954c931a5cd440993a6f51da0  Tick-0.7
 ```sh
 adb pair WATCH_IP:PAIRING_PORT
 adb connect WATCH_IP:CONNECTION_PORT
-adb -s WATCH_IP:CONNECTION_PORT install -r Tick-0.7.0-direct.apk
+adb -s WATCH_IP:CONNECTION_PORT install -r Tick-0.7.1-direct.apk
 ```
 
 Upgrading from T3 Watch `0.3.0`–`0.6.0` with `adb install -r` (or via `0.6.0`'s in-app updater) preserves all saved machine pairings.
