@@ -59,4 +59,119 @@ class MachineToolsTest {
     assertEquals(0, remainingPercent(120.0))
     assertEquals(100, remainingPercent(-5.0))
   }
+
+  @Test
+  fun collectsAllSubscriptionsFromProvidersAndUsageLimitSources() {
+    val config = JSONObject(
+      """
+      {
+        "providers": [
+          {
+            "instanceId": "claude-1",
+            "driver": "claudeAgent",
+            "displayName": "Claude",
+            "enabled": true,
+            "installed": true,
+            "auth": { "email": "alice@example.com", "label": "Max" },
+            "usageLimits": {
+              "checkedAt": "2026-12-07T10:00:00Z",
+              "windows": [{ "label": "5h", "usedPercent": 20.0 }]
+            }
+          },
+          {
+            "instanceId": "codex-1",
+            "driver": "codex",
+            "displayName": "Codex",
+            "enabled": true,
+            "installed": true,
+            "auth": { "email": "alice@example.com", "label": "Pro" },
+            "usageLimits": {
+              "checkedAt": "2026-12-07T10:00:00Z",
+              "windows": [{ "label": "5h", "usedPercent": 45.0 }]
+            }
+          }
+        ],
+        "usageLimitSources": [
+          {
+            "id": "cliproxy-1",
+            "label": "CLIProxy",
+            "accounts": [
+              {
+                "id": "alice-dup.json",
+                "driver": "claudeAgent",
+                "email": "alice@example.com",
+                "plan": "Max",
+                "usageLimits": {
+                  "checkedAt": "2026-12-07T11:00:00Z",
+                  "windows": [{ "label": "5h", "usedPercent": 35.0 }]
+                }
+              },
+              {
+                "id": "work-claude.json",
+                "driver": "claudeAgent",
+                "email": "work@company.com",
+                "plan": "Team",
+                "usageLimits": {
+                  "checkedAt": "2026-12-07T11:00:00Z",
+                  "windows": [{ "label": "5h", "usedPercent": 60.0 }]
+                }
+              }
+            ]
+          }
+        ]
+      }
+      """.trimIndent(),
+    )
+    val windows = usageWindows(config)
+    assertEquals(3, windows.size)
+    // Deduplicated alice@example.com keeps fresher 35% from CLIProxy
+    assertEquals(35.0, windows[0].usedPercent, 0.01)
+    assertTrue(windows[0].account!!.contains("Max"))
+    assertEquals("Codex", windows[1].provider)
+    assertEquals("Claude", windows[2].provider)
+    assertEquals(60.0, windows[2].usedPercent, 0.01)
+    assertTrue(windows[2].account!!.contains("Team"))
+    assertTrue(windows[2].account!!.contains("CLIProxy"))
+  }
+
+  @Test
+  fun matchesTransferProjectAndBuildsBoundedTransferPrompt() {
+    val projects = listOf(
+      ProjectChoice("p1", "web-app", null),
+      ProjectChoice("p2", "T3Watch", JSONObject("""{"instanceId":"c","model":"sonnet"}""")),
+    )
+    assertEquals("p2", matchTransferProject("t3watch", projects)?.id)
+    assertNull(matchTransferProject("missing", projects))
+    assertEquals("p1", matchTransferProject("missing", listOf(projects[0]))?.id)
+
+    val providers = listOf(ProviderChoice("c", "Claude", listOf("opus", "sonnet")))
+    assertEquals("sonnet", pickTransferModel(projects[1], providers)?.second)
+    assertEquals("opus", pickTransferModel(projects[0], providers)?.second)
+
+    val detail = ThreadDetail(
+      title = "Fix layout",
+      page = ConversationPage(
+        listOf(
+          ConversationRow("1", "You", "Fix the blank card", MessageRole.User),
+          ConversationRow("2", "Assistant", "Found the root cause in DotView.", MessageRole.Assistant),
+        ),
+        olderCursor = null,
+      ),
+      activeRunId = null,
+      latestRunId = "r1",
+      settled = false,
+      archived = false,
+      hasPendingRequests = false,
+      approval = null,
+      canOperate = true,
+    )
+    val prompt = buildTransferPrompt("macbook", "Fix layout", detail)
+    assertTrue(prompt.contains("transferred from macbook"))
+    assertTrue(prompt.contains("Fix the blank card"))
+    assertTrue(prompt.contains("DotView"))
+    assertTrue(prompt.length <= 3950)
+
+    val payload = launchPayload(projects[1], providers[0], "sonnet", prompt, explicitTitle = "Fix layout")
+    assertEquals("Fix layout", payload.getString("title"))
+  }
 }

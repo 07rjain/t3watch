@@ -49,6 +49,19 @@ class ThreadSnapshotTest {
     assertEquals(0L, parseIsoTimestampMs("invalid"))
   }
 
+  @Test
+  fun separatesSettledThreadsAndExcludesThemFromAttention() {
+    val threads = JSONArray()
+      .put(thread("Settled failed", "failed", "2026-12-07T12:00:00Z").put("settledOverride", "settled"))
+      .put(thread("Active done", "completed", "2026-12-07T11:00:00Z"))
+    val projects = JSONArray().put(JSONObject().put("id", "project").put("title", "Example"))
+    val result = parseThreads(JSONObject().put("projects", projects).put("threads", threads))
+    assertEquals(0, result.attention)
+    assertEquals(1, result.settledCount)
+    assertEquals(listOf("Active done", "Settled failed"), result.threads.map { it.title })
+    assertEquals(listOf(false, true), result.threads.map { it.settled })
+  }
+
   private fun thread(title: String, status: String, updatedAt: String) = JSONObject()
     .put("id", title).put("title", title).put("projectId", "project").put("status", status).put("updatedAt", updatedAt)
 }

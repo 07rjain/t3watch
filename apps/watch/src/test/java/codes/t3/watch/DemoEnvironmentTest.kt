@@ -20,5 +20,10 @@ class DemoEnvironmentTest {
 
     demo.applyAction("demo-1", ThreadAction.reply("demo-1", "Check tests"))
     assertEquals("Check tests", demo.detail("demo-1").page.rows[demo.detail("demo-1").page.rows.size - 2].text)
+
+    demo.applyAction("demo-1", ThreadAction.settle("demo-1", "r1"))
+    assertEquals(true, demo.detail("demo-1").settled)
+    demo.applyAction("demo-1", ThreadAction.reopen("demo-1"))
+    assertEquals(false, demo.detail("demo-1").settled)
   }
 }

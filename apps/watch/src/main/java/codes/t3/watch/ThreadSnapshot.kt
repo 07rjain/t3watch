@@ -17,7 +17,14 @@ internal enum class ThreadStatus(val label: String, val priority: Int) {
   Other("Updated", 2),
 }
 
-internal data class ThreadRow(val id: String, val title: String, val project: String?, val status: ThreadStatus)
+internal data class ThreadRow(
+  val id: String,
+  val title: String,
+  val project: String?,
+  val status: ThreadStatus,
+  val settled: Boolean = false,
+)
+
 internal data class ProjectChoice(val id: String, val title: String, val defaultModel: JSONObject?)
 
 internal data class ThreadSnapshot(
@@ -25,6 +32,7 @@ internal data class ThreadSnapshot(
   val total: Int,
   val attention: Int,
   val projects: List<ProjectChoice>,
+  val settledCount: Int = 0,
 )
 
 private class TimedThread(val row: ThreadRow, val updatedMs: Long)
@@ -46,36 +54,46 @@ internal fun parseThreads(snapshot: JSONObject): ThreadSnapshot {
 
   val threadsArray = snapshot.getJSONArray("threads")
   val threadCount = threadsArray.length()
-  val timed = ArrayList<TimedThread>(threadCount)
+  val active = ArrayList<TimedThread>(threadCount)
+  val settledList = ArrayList<TimedThread>()
   var attention = 0
   for (i in 0 until threadCount) {
     val thread = threadsArray.optJSONObject(i) ?: continue
     if (!thread.isNull("archivedAt") || !thread.isNull("deletedAt")) continue
     val id = thread.optString("id")
     if (id.isBlank()) continue
+    val settled = thread.optString("settledOverride") == "settled"
     val status = threadStatus(thread)
-    if (status.priority == 0) attention++
+    if (!settled && status.priority == 0) attention++
     val row = ThreadRow(
-      id,
-      thread.optString("title").take(160).ifBlank { "Untitled thread" },
-      projectTitles[thread.optString("projectId")],
-      status,
+      id = id,
+      title = thread.optString("title").take(160).ifBlank { "Untitled thread" },
+      project = projectTitles[thread.optString("projectId")],
+      status = status,
+      settled = settled,
     )
     val updatedMs = parseIsoTimestampMs(thread.optString("updatedAt"))
-    timed.add(TimedThread(row, updatedMs))
+    if (settled) settledList.add(TimedThread(row, updatedMs)) else active.add(TimedThread(row, updatedMs))
   }
 
-  timed.sortWith { a, b ->
+  active.sortWith { a, b ->
     val p = a.row.status.priority.compareTo(b.row.status.priority)
     if (p != 0) p else b.updatedMs.compareTo(a.updatedMs)
   }
+  settledList.sortWith { a, b -> b.updatedMs.compareTo(a.updatedMs) }
 
-  val limit = timed.size.coerceAtMost(20)
-  val topRows = ArrayList<ThreadRow>(limit)
-  for (i in 0 until limit) {
-    topRows.add(timed[i].row)
-  }
-  return ThreadSnapshot(topRows, timed.size, attention, choices)
+  val activeLimit = active.size.coerceAtMost(20)
+  val settledLimit = settledList.size.coerceAtMost(15)
+  val topRows = ArrayList<ThreadRow>(activeLimit + settledLimit)
+  for (i in 0 until activeLimit) topRows.add(active[i].row)
+  for (i in 0 until settledLimit) topRows.add(settledList[i].row)
+  return ThreadSnapshot(
+    threads = topRows,
+    total = active.size + settledList.size,
+    attention = attention,
+    projects = choices,
+    settledCount = settledList.size,
+  )
 }
 
 internal fun parseIsoTimestampMs(value: String): Long {

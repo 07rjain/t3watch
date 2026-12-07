@@ -52,10 +52,12 @@ internal class WatchApi(
     return Session(machine, exchange(machine, code, pairing = true, operate = operate, usage = usage))
   }
 
-  fun refresh(session: Session, save: (Session) -> Unit): ThreadSnapshot = authorized(session, save) {
-    val url = URI("${it.machine.origin}/api/orchestration/shell?omitIdleSubagents=1&omitOlderSettled=1")
-    parseThreads(request(url, accessToken = it.access.token))
-  }
+  fun refresh(session: Session, save: (Session) -> Unit, includeSettled: Boolean = false): ThreadSnapshot =
+    authorized(session, save) {
+      val query = if (includeSettled) "omitIdleSubagents=1" else "omitIdleSubagents=1&omitOlderSettled=1"
+      val url = URI("${it.machine.origin}/api/orchestration/shell?$query")
+      parseThreads(request(url, accessToken = it.access.token))
+    }
 
   fun detail(session: Session, threadId: String, save: (Session) -> Unit): ThreadDetail =
     authorized(session, save) {
@@ -87,7 +89,20 @@ internal class WatchApi(
   fun config(session: Session, save: (Session) -> Unit): JSONObject =
     rpc(session, save, "server.getConfig", JSONObject(), idempotent = true)
 
-  fun usageBundle(session: Session, save: (Session) -> Unit): Pair<JSONObject, JSONObject?> {
+  fun refreshProviders(session: Session, save: (Session) -> Unit) {
+    runCatching { rpc(session, save, "server.refreshProviders", JSONObject(), idempotent = true) }
+  }
+
+  fun peerLinks(session: Session, save: (Session) -> Unit): List<PeerLinkInfo> =
+    runCatching { parsePeerLinks(rpc(session, save, "peerLinks.list", JSONObject(), idempotent = true)) }
+      .getOrDefault(emptyList())
+
+  fun usageBundle(
+    session: Session,
+    save: (Session) -> Unit,
+    refreshProvidersFirst: Boolean = false,
+  ): Pair<JSONObject, JSONObject?> {
+    if (refreshProvidersFirst) refreshProviders(session, save)
     val calls = ArrayList<RpcCall>(2)
     calls.add(RpcCall("server.getConfig", JSONObject()))
     if (session.access.canReadUsage) {

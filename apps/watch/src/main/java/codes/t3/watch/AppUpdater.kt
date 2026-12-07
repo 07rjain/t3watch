@@ -402,8 +402,10 @@ internal object AppUpdater {
 
   const val BUILT_IN_NOTES =
     "## Highlights\n" +
-      "- **Rebranded to Tick**: New watch-dial checkmark icon and identity for T3 Code on Wear OS.\n" +
-      "- **Smoother feel**: Hardware-accelerated screen transitions, press spring feedback, rotary crown scrolling, and round-screen safe padding.\n" +
-      "- **Offline Demo mode**: Explore threads, approvals, and usage without pairing a server first.\n" +
-      "- **Google Play ready**: Dedicated Play Store flavor without self-update permissions alongside Direct sideload builds."
+      "- **Fixed blank machine & update cards**: Fixed status dot measurement in grouped rows so Environments and the Updates card render cleanly on Wear OS.\n" +
+      "- **Auto-remove Demo mode**: Demo machine and demo usage are automatically removed as soon as a real T3 Code machine is paired.\n" +
+      "- **All subscriptions in Usage**: Now displays every provider subscription and external limit source (such as CLIProxy multi-account pools) with plan and account labels.\n" +
+      "- **Settle & unsettle via Hamburger menu (☰)**: Open the new ☰ menu on Threads or conversations to settle/reopen threads and toggle settled thread visibility.\n" +
+      "- **Markdown formatting**: Renders **bold**, *italic*, inline `code`, headings, and bullets cleanly in conversations.\n" +
+      "- **Link machines & transfer threads**: Pair multiple T3 Code machines and transfer a thread to another machine via a confirmation popup."
 }

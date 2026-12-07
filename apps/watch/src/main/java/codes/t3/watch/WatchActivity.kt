@@ -41,6 +41,7 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -58,19 +59,25 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 
 class WatchActivity : Activity() {
+  private lateinit var rootFrame: FrameLayout
   private lateinit var scroll: ScrollView
   private lateinit var content: LinearLayout
+  private lateinit var overlayHost: FrameLayout
   private lateinit var store: SessionStore
   private var statusSlot: LinearLayout? = null
   private var density = 1f
+  private var rotaryFactor = 64f
 
   private val machines = linkedMapOf<String, MachineView>()
   private val detailCache = object : LinkedHashMap<String, ThreadDetail>(16, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ThreadDetail>?): Boolean = size > 16
   }
   private val configCache = HashMap<String, CachedConfig>(4)
+  private val showSettledByOrigin = HashMap<String, Boolean>(4)
+  private val peerLinksCache = HashMap<String, List<PeerLinkInfo>>(4)
 
   private var screen: Screen = Screen.Machines
+  private var overlay: Overlay? = null
   private var mutating = false
   private var loadingMessage: String? = null
   private var statusError: String? = null
@@ -93,7 +100,7 @@ class WatchActivity : Activity() {
       }
     }.getOrNull()
   }
-  private val installedVersion: String by lazy { installedInfo?.versionName ?: "0.7.1" }
+  private val installedVersion: String by lazy { installedInfo?.versionName ?: "0.8.0" }
   private val installedBuild: Long by lazy { installedInfo?.longVersionCode ?: 0L }
   private var backCallback: OnBackInvokedCallback? = null
   private var backCallbackRegistered = false
@@ -171,7 +178,7 @@ class WatchActivity : Activity() {
       val side = if (round) (resources.displayMetrics.widthPixels * 0.11f).toInt() else dp(12)
       setPadding(side, dp(if (round) 28 else 12), side, dp(if (round) 46 else 18))
     }
-    val rotaryFactor = ViewConfiguration.get(this).scaledVerticalScrollFactor
+    rotaryFactor = ViewConfiguration.get(this).scaledVerticalScrollFactor
     scroll = ScrollView(this).apply {
       isFillViewport = true
       isFocusable = true
@@ -179,11 +186,6 @@ class WatchActivity : Activity() {
       isVerticalScrollBarEnabled = true
       overScrollMode = View.OVER_SCROLL_ALWAYS
       setBackgroundColor(T3Theme.SCREEN)
-      setOnApplyWindowInsetsListener { view, insets ->
-        val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-        view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-        insets
-      }
       setOnGenericMotionListener { view, event ->
         if (event.action == MotionEvent.ACTION_SCROLL &&
           event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)
@@ -197,7 +199,24 @@ class WatchActivity : Activity() {
       }
       addView(content)
     }
-    setContentView(scroll)
+    overlayHost = FrameLayout(this).apply {
+      visibility = View.GONE
+      isClickable = true
+      isFocusable = true
+      setBackgroundColor(0xD9000000.toInt())
+      setOnClickListener { dismissOverlay() }
+    }
+    rootFrame = FrameLayout(this).apply {
+      setBackgroundColor(T3Theme.SCREEN)
+      setOnApplyWindowInsetsListener { view, insets ->
+        val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+        insets
+      }
+      addView(scroll, FrameLayout.LayoutParams(-1, -1))
+      addView(overlayHost, FrameLayout.LayoutParams(-1, -1))
+    }
+    setContentView(rootFrame)
     scroll.requestFocus()
     if (Build.VERSION.SDK_INT >= 33) {
       backCallback = OnBackInvokedCallback { handleBackNavigation() }
@@ -252,7 +271,7 @@ class WatchActivity : Activity() {
   private fun syncBackCallback() {
     if (Build.VERSION.SDK_INT < 33) return
     val callback = backCallback ?: return
-    val shouldIntercept = screen !== Screen.Machines || mutating
+    val shouldIntercept = overlay != null || screen !== Screen.Machines || mutating
     if (shouldIntercept && !backCallbackRegistered) {
       onBackInvokedDispatcher.registerOnBackInvokedCallback(
         OnBackInvokedDispatcher.PRIORITY_DEFAULT,
@@ -267,6 +286,10 @@ class WatchActivity : Activity() {
 
   private fun handleBackNavigation(): Boolean {
     if (mutating) return true
+    if (overlay != null) {
+      dismissOverlay()
+      return true
+    }
     when (val current = screen) {
       Screen.Machines -> return false
       is Screen.Manage -> show(Screen.Threads(current.machine.origin), back = true)
@@ -291,11 +314,25 @@ class WatchActivity : Activity() {
   private fun apiFor(origin: String, createKey: Boolean = false) =
     WatchApi(key = { store.proofKey(origin, create = createKey) })
 
+  private fun hasRealMachines(): Boolean =
+    machines.keys.any { it != DemoEnvironment.DEMO_ORIGIN }
+
+  private fun clearDemoState() {
+    demo = null
+    machines.remove(DemoEnvironment.DEMO_ORIGIN)
+    detailCache.keys.removeAll { it.startsWith("${DemoEnvironment.DEMO_ORIGIN}|") }
+    configCache.remove(DemoEnvironment.DEMO_ORIGIN)
+    showSettledByOrigin.remove(DemoEnvironment.DEMO_ORIGIN)
+    peerLinksCache.remove(DemoEnvironment.DEMO_ORIGIN)
+  }
+
   private fun startDemo() {
+    if (hasRealMachines()) return
     val active = demo ?: DemoEnvironment().also { demo = it }
+    val includeSettled = showSettledByOrigin[active.origin] == true
     machines[active.origin] = MachineView(
       active.machine,
-      active.snapshot(),
+      active.snapshot(includeSettled = includeSettled),
       Date(),
       canOperate = true,
       canReadUsage = true,
@@ -304,18 +341,17 @@ class WatchActivity : Activity() {
   }
 
   private fun exitDemo() {
-    demo = null
-    machines.remove(DemoEnvironment.DEMO_ORIGIN)
-    detailCache.keys.removeAll { it.startsWith("${DemoEnvironment.DEMO_ORIGIN}|") }
+    clearDemoState()
     show(Screen.Machines, back = true)
   }
 
   private fun refresh(origin: String? = null) {
     val activeDemo = demo
     if (origin == DemoEnvironment.DEMO_ORIGIN && activeDemo != null) {
+      val includeSettled = showSettledByOrigin[activeDemo.origin] == true
       machines[activeDemo.origin] = MachineView(
         activeDemo.machine,
-        activeDemo.snapshot(),
+        activeDemo.snapshot(includeSettled = includeSettled),
         Date(),
         canOperate = true,
         canReadUsage = true,
@@ -327,10 +363,15 @@ class WatchActivity : Activity() {
       val saved = store.read()
       val targets = if (origin == null) saved else saved.filter { it.first.origin == origin }
       onUi {
+        var changed = false
+        if (saved.isNotEmpty() && (demo != null || machines.containsKey(DemoEnvironment.DEMO_ORIGIN))) {
+          clearDemoState()
+          changed = true
+        }
         val validOrigins = HashSet<String>(saved.size * 2 + 1)
         for ((machine, _) in saved) validOrigins.add(machine.origin)
-        if (demo != null) validOrigins.add(DemoEnvironment.DEMO_ORIGIN)
-        var changed = machines.keys.retainAll(validOrigins)
+        if (saved.isEmpty() && demo != null) validOrigins.add(DemoEnvironment.DEMO_ORIGIN)
+        if (machines.keys.retainAll(validOrigins)) changed = true
         for ((machine, session) in saved) {
           if (!machines.containsKey(machine.origin)) {
             machines[machine.origin] = MachineView(
@@ -377,6 +418,7 @@ class WatchActivity : Activity() {
     }
     store.save(session)
     onUi {
+      clearDemoState()
       configCache.remove(machine.origin)
       machines[machine.origin] = MachineView(
         machine,
@@ -391,9 +433,10 @@ class WatchActivity : Activity() {
 
   private fun load(machine: Machine, session: Session?): MachineView = try {
     val current = session ?: throw WatchIssue("Pair this machine again.", true)
+    val includeSettled = showSettledByOrigin[machine.origin] == true
     MachineView(
       machine,
-      apiFor(machine.origin).refresh(current, store::save),
+      apiFor(machine.origin).refresh(current, store::save, includeSettled = includeSettled),
       Date(),
       canOperate = current.access.canOperate,
       canReadUsage = current.access.canReadUsage,
@@ -527,9 +570,13 @@ class WatchActivity : Activity() {
         if (screen === target) render()
       }
     }
-    readWork("Loading usage…") { gen ->
+    readWork(if (forceRefresh) "Refreshing usage…" else "Loading usage…") { gen ->
       val current = session(target.origin)
-      val (configJson, usageJson) = apiFor(target.origin).usageBundle(current, store::save)
+      val (configJson, usageJson) = apiFor(target.origin).usageBundle(
+        current,
+        store::save,
+        refreshProvidersFirst = forceRefresh,
+      )
       val windows = usageWindows(configJson)
       val providers = providerChoices(configJson)
       val totals = usageJson?.let(::usageTotals)
@@ -655,13 +702,26 @@ class WatchActivity : Activity() {
     }
   }
 
+  private fun loadPeerLinks(origin: String) {
+    if (origin == DemoEnvironment.DEMO_ORIGIN) return
+    worker.execute {
+      val current = store.session(origin) ?: return@execute
+      val links = apiFor(origin).peerLinks(current, store::save)
+      onUi {
+        peerLinksCache[origin] = links
+        if ((screen as? Screen.Manage)?.machine?.origin == origin) render()
+      }
+    }
+  }
+
   private fun send(target: Screen.OpenThread, action: ThreadAction) {
     val activeDemo = demo
     if (target.origin == DemoEnvironment.DEMO_ORIGIN && activeDemo != null) {
       activeDemo.applyAction(target.thread.id, action)
+      val includeSettled = showSettledByOrigin[activeDemo.origin] == true
       machines[activeDemo.origin] = MachineView(
         activeDemo.machine,
-        activeDemo.snapshot(),
+        activeDemo.snapshot(includeSettled = includeSettled),
         Date(),
         canOperate = true,
         canReadUsage = true,
@@ -819,6 +879,11 @@ class WatchActivity : Activity() {
   }
 
   private fun show(next: Screen, back: Boolean = false) {
+    if (overlay != null) {
+      overlay = null
+      overlayHost.removeAllViews()
+      overlayHost.visibility = View.GONE
+    }
     screenGen++
     screen = next
     if (!mutating) {
@@ -837,6 +902,21 @@ class WatchActivity : Activity() {
       .setDuration(150L)
       .setInterpolator(transitionInterpolator)
       .start()
+  }
+
+  private fun showOverlay(next: Overlay) {
+    overlay = next
+    syncBackCallback()
+    renderOverlay()
+  }
+
+  private fun dismissOverlay() {
+    if (overlay == null) return
+    overlay = null
+    overlayHost.removeAllViews()
+    overlayHost.visibility = View.GONE
+    syncBackCallback()
+    scroll.requestFocus()
   }
 
   private fun render() {
@@ -858,6 +938,7 @@ class WatchActivity : Activity() {
       is Screen.Folder -> renderFolder(current)
       Screen.Updates -> renderUpdates()
     }
+    if (overlay != null) renderOverlay()
   }
 
   private fun renderMachines() {
@@ -908,16 +989,18 @@ class WatchActivity : Activity() {
             leading = statusDot(dotColor, halo = true),
             showChevron = true,
           ) { show(Screen.Threads(machine.machine.origin)) },
+          LinearLayout.LayoutParams(-1, -2),
         )
       }
       add(list, 6)
       action("Refresh", ButtonTone.Secondary, iconRes = R.drawable.ic_refresh) { refresh() }
     }
     action(
-      "Add machine",
+      if (machines.isEmpty()) "Add machine" else "Link another machine",
       if (machines.isEmpty()) ButtonTone.Primary else ButtonTone.Secondary,
+      iconRes = if (machines.isEmpty()) null else R.drawable.ic_link,
     ) { show(Screen.Add()) }
-    if (machines.isEmpty()) {
+    if (!hasRealMachines() && machines.isEmpty()) {
       action("Try demo", ButtonTone.Secondary) { startDemo() }
     }
 
@@ -943,6 +1026,7 @@ class WatchActivity : Activity() {
         show(Screen.Updates)
         if (releases == null) checkUpdates(silent = false)
       },
+      LinearLayout.LayoutParams(-1, -2),
     )
     add(aboutGroup, 10)
   }
@@ -1022,10 +1106,12 @@ class WatchActivity : Activity() {
     action("Check for updates", ButtonTone.Secondary, iconRes = R.drawable.ic_refresh, top = 8) {
       checkUpdates(silent = false, force = true)
     }
-    if (demo == null) {
-      action("Try demo mode", ButtonTone.Secondary, top = 6) { startDemo() }
-    } else {
-      action("Exit demo mode", ButtonTone.Secondary, top = 6) { exitDemo() }
+    if (!hasRealMachines()) {
+      if (demo == null) {
+        action("Try demo mode", ButtonTone.Secondary, top = 6) { startDemo() }
+      } else {
+        action("Exit demo mode", ButtonTone.Secondary, top = 6) { exitDemo() }
+      }
     }
 
     sectionHeader("Release notes")
@@ -1078,17 +1164,17 @@ class WatchActivity : Activity() {
         )
       } else {
         for (entry in entries) {
-          addView(
-            text(
-              entry.text,
-              if (entry.isHeading) 10 else 12,
-              if (entry.isHeading) T3Theme.FOREGROUND_MUTED else T3Theme.FOREGROUND,
-              if (entry.isHeading) fontBold else fontRegular,
-            ).apply {
-              if (entry.isHeading) letterSpacing = 0.06f
-              setPadding(0, dp(if (entry.isHeading) 7 else 4), 0, 0)
-            },
-          )
+          val rowView = if (entry.isHeading) {
+            text(entry.text, 10, T3Theme.FOREGROUND_MUTED, fontBold).apply {
+              letterSpacing = 0.06f
+              setPadding(0, dp(7), 0, 0)
+            }
+          } else {
+            markdownText(entry.text, 12, T3Theme.FOREGROUND, fontRegular).apply {
+              setPadding(0, dp(4), 0, 0)
+            }
+          }
+          addView(rowView)
         }
       }
     }
@@ -1096,7 +1182,11 @@ class WatchActivity : Activity() {
   }
 
   private fun renderThreads(machine: MachineView) {
-    backPill("Machines") { show(Screen.Machines) }
+    val origin = machine.machine.origin
+    val showingSettled = showSettledByOrigin[origin] == true
+    topBarWithMenu("Machines", onBack = { show(Screen.Machines, back = true) }) {
+      showOverlay(Overlay.ThreadsMenu(origin))
+    }
     val dotColor = when {
       machine.issue?.needsPairing == true -> T3Theme.DANGER_FG
       machine.issue != null -> T3Theme.WARNING_FG
@@ -1117,7 +1207,6 @@ class WatchActivity : Activity() {
       noticeCard(it.message.orEmpty(), danger = it.needsPairing)
     }
 
-    val origin = machine.machine.origin
     if (machine.issue?.needsPairing == true) {
       action("Pair again", ButtonTone.Primary) { show(Screen.Add(origin)) }
     } else {
@@ -1150,22 +1239,36 @@ class WatchActivity : Activity() {
     add(tools, 6)
 
     machine.snapshot?.let { snapshot ->
-      if (snapshot.threads.isEmpty()) {
-        note("No recent threads.", center = true, top = 10)
-      } else {
-        val attentionRows = ArrayList<ThreadRow>()
-        val workingRows = ArrayList<ThreadRow>()
-        val recentRows = ArrayList<ThreadRow>()
-        for (thread in snapshot.threads) {
-          when (thread.status.priority) {
-            0 -> attentionRows.add(thread)
-            1 -> workingRows.add(thread)
-            else -> recentRows.add(thread)
-          }
+      val attentionRows = ArrayList<ThreadRow>()
+      val workingRows = ArrayList<ThreadRow>()
+      val recentRows = ArrayList<ThreadRow>()
+      val settledRows = ArrayList<ThreadRow>()
+      for (thread in snapshot.threads) {
+        if (thread.settled) {
+          if (showingSettled) settledRows.add(thread)
+          continue
         }
+        when (thread.status.priority) {
+          0 -> attentionRows.add(thread)
+          1 -> workingRows.add(thread)
+          else -> recentRows.add(thread)
+        }
+      }
+      val hasAny = attentionRows.isNotEmpty() || workingRows.isNotEmpty() ||
+        recentRows.isNotEmpty() || settledRows.isNotEmpty()
+      if (!hasAny) {
+        note(
+          if (showingSettled) "No threads found." else "No active threads. Open ☰ to view settled.",
+          center = true,
+          top = 10,
+        )
+      } else {
         renderThreadSection("Needs attention", origin, attentionRows)
         renderThreadSection("Working", origin, workingRows)
         renderThreadSection("Recent", origin, recentRows)
+        if (showingSettled) {
+          renderThreadSection("Settled", origin, settledRows)
+        }
       }
       if (snapshot.total > snapshot.threads.size) {
         note("Showing ${snapshot.threads.size} of ${snapshot.total} threads.", center = true, top = 8)
@@ -1174,6 +1277,7 @@ class WatchActivity : Activity() {
 
     action("Manage machine", ButtonTone.Secondary, iconRes = R.drawable.ic_t3_settings, top = 10) {
       show(Screen.Manage(machine.machine))
+      loadPeerLinks(origin)
     }
   }
 
@@ -1190,6 +1294,7 @@ class WatchActivity : Activity() {
           show(target)
           openThread(target)
         },
+        LinearLayout.LayoutParams(-1, -2),
       )
     }
     add(group, 6)
@@ -1276,9 +1381,10 @@ class WatchActivity : Activity() {
     var hasRow = false
     if (view?.canOperate == false) {
       group.addView(
-        groupedRow("Pair for actions", "Enable replies and approvals", showChevron = true) {
+        groupedRow("Pair for actions", "Enable replies, settle & transfer", showChevron = true) {
           show(Screen.Add(machine.origin, wantActions = true))
         },
+        LinearLayout.LayoutParams(-1, -2),
       )
       hasRow = true
     }
@@ -1288,10 +1394,62 @@ class WatchActivity : Activity() {
         groupedRow("New project folder", "Initialize a T3 Git workspace", showChevron = true) {
           show(Screen.Folder(machine.origin))
         },
+        LinearLayout.LayoutParams(-1, -2),
       )
       hasRow = true
     }
-    if (hasRow) add(group, 10)
+    if (hasRow) group.addView(hairlineDivider(marginStartDp = 12))
+    group.addView(
+      groupedRow("Link another machine", "Pair another T3 server for handoff", showChevron = true) {
+        show(Screen.Add())
+      },
+      LinearLayout.LayoutParams(-1, -2),
+    )
+    add(group, 10)
+
+    val otherMachines = machines.values.filter {
+      it.machine.origin != machine.origin && it.machine.origin != DemoEnvironment.DEMO_ORIGIN
+    }
+    val serverPeers = peerLinksCache[machine.origin].orEmpty()
+    if (otherMachines.isNotEmpty() || serverPeers.isNotEmpty()) {
+      sectionHeader("Linked machines")
+      val peerGroup = groupedContainer()
+      var count = 0
+      for (other in otherMachines) {
+        if (count++ > 0) peerGroup.addView(hairlineDivider(marginStartDp = 12))
+        peerGroup.addView(
+          groupedRow(
+            title = other.machine.label,
+            subtitle = if (other.canOperate) "Paired · ready for transfer" else "Paired · read-only",
+            leading = statusDot(
+              if (other.canOperate) T3Theme.STATUS_CONNECTED else T3Theme.WARNING_FG,
+              halo = false,
+              dotDp = 6,
+            ),
+            showChevron = true,
+          ) { show(Screen.Threads(other.machine.origin)) },
+          LinearLayout.LayoutParams(-1, -2),
+        )
+      }
+      for (peer in serverPeers) {
+        val alreadyPaired = otherMachines.any { it.machine.label.equals(peer.label, ignoreCase = true) }
+        if (alreadyPaired) continue
+        if (count++ > 0) peerGroup.addView(hairlineDivider(marginStartDp = 12))
+        val dotColor = if (peer.status == "reachable") T3Theme.STATUS_CONNECTED else T3Theme.WARNING_FG
+        peerGroup.addView(
+          groupedRow(
+            title = peer.label,
+            subtitle = "Server peer · ${peer.status}",
+            leading = statusDot(dotColor, halo = false, dotDp = 6),
+            showChevron = peer.url != null,
+          ) {
+            if (peer.url != null) show(Screen.Add(origin = peer.url, wantActions = true))
+          },
+          LinearLayout.LayoutParams(-1, -2),
+        )
+      }
+      if (count > 0) add(peerGroup, 6)
+    }
     action(if (isDemo) "Exit demo" else "Remove machine", ButtonTone.Danger, top = 10) { forget(machine) }
   }
 
@@ -1334,14 +1492,14 @@ class WatchActivity : Activity() {
     }
 
     target.windows?.let { windows ->
-      sectionHeader("Provider limits")
+      sectionHeader(if (windows.size > 1) "Subscriptions (${windows.size})" else "Subscriptions")
       if (windows.isEmpty()) {
-        note("No provider limits reported.", center = true)
+        note("No subscription limits reported.", center = true)
       } else {
         val card = groupedContainer()
         for (i in windows.indices) {
           if (i > 0) card.addView(hairlineDivider(marginStartDp = 12))
-          card.addView(usageWindowRow(windows[i]))
+          card.addView(usageWindowRow(windows[i]), LinearLayout.LayoutParams(-1, -2))
         }
         add(card, 6)
       }
@@ -1380,6 +1538,16 @@ class WatchActivity : Activity() {
         },
       )
       addView(topRow)
+
+      if (!window.account.isNullOrBlank()) {
+        addView(
+          text(window.account, 10, T3Theme.FOREGROUND_MUTED, fontRegular).apply {
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(1), 0, 0)
+          },
+        )
+      }
 
       val track = LinearLayout(this@WatchActivity).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -1554,9 +1722,29 @@ class WatchActivity : Activity() {
   }
 
   private fun renderDetail(target: Screen.OpenThread) {
-    backPill("Threads") { backToThreads(target.origin) }
+    topBarWithMenu("Threads", onBack = { backToThreads(target.origin) }) {
+      showOverlay(Overlay.ThreadMenu(target))
+    }
     val detail = target.detail
     heading(detail?.title ?: target.thread.title)
+    if (detail?.settled == true || (detail == null && target.thread.settled)) {
+      val badgeWrap = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+      }
+      badgeWrap.addView(
+        TextView(this).apply {
+          text = "SETTLED"
+          textSize = 9f
+          typeface = fontBold
+          letterSpacing = 0.08f
+          setTextColor(T3Theme.STATUS_DONE)
+          background = rounded(T3Theme.CARD, 10, strokeColor = T3Theme.BORDER)
+          setPadding(dp(7), dp(2), dp(7), dp(2))
+        },
+      )
+      add(badgeWrap, 4)
+    }
     statusBanner()
     val refreshLabel = if (target.page == null) "Refresh" else "Latest"
     if (detail != null && !detail.archived) {
@@ -1622,7 +1810,7 @@ class WatchActivity : Activity() {
             },
           )
         }
-        bubble.addView(text(clipped, 13, T3Theme.FOREGROUND, fontRegular))
+        bubble.addView(markdownText(clipped, 13, T3Theme.FOREGROUND, fontRegular))
         content.addView(
           bubble,
           LinearLayout.LayoutParams(-1, -2).apply {
@@ -1635,7 +1823,7 @@ class WatchActivity : Activity() {
         val card = borderedCard().apply {
           addView(text("Proposed plan", 13, T3Theme.FOREGROUND, fontBold))
           addView(
-            text(clipped, 13, T3Theme.FOREGROUND, fontRegular).apply {
+            markdownText(clipped, 13, T3Theme.FOREGROUND, fontRegular).apply {
               setPadding(0, dp(4), 0, 0)
             },
           )
@@ -1650,7 +1838,7 @@ class WatchActivity : Activity() {
             },
           )
           addView(
-            text(clipped, 13, T3Theme.FOREGROUND, fontRegular).apply {
+            markdownText(clipped, 13, T3Theme.FOREGROUND, fontRegular).apply {
               setPadding(0, dp(3), 0, 0)
             },
           )
@@ -1663,7 +1851,7 @@ class WatchActivity : Activity() {
           setPadding(dp(2), 0, dp(2), 0)
           addView(text("Assistant", 11, T3Theme.FOREGROUND_MUTED, fontMedium))
           addView(
-            text(clipped, 13, T3Theme.FOREGROUND, fontRegular).apply {
+            markdownText(clipped, 13, T3Theme.FOREGROUND, fontRegular).apply {
               setPadding(0, dp(2), 0, 0)
             },
           )
@@ -1764,13 +1952,19 @@ class WatchActivity : Activity() {
       }
     } else if (!detail.hasPendingRequests) {
       action(
-        if (detail.settled) "Reopen thread" else "Mark as done",
+        if (detail.settled) "Unsettle (Reopen)" else "Settle (Mark done)",
         ButtonTone.Secondary,
+        iconRes = R.drawable.ic_check_circle,
       ) {
         val id = target.thread.id
         val command = if (detail.settled) ThreadAction.reopen(id)
         else ThreadAction.settle(id, detail.latestRunId)
         send(target, command)
+      }
+    }
+    if (target.origin != DemoEnvironment.DEMO_ORIGIN) {
+      action("Transfer to machine", ButtonTone.Secondary, iconRes = R.drawable.ic_transfer) {
+        showOverlay(Overlay.Transfer(target))
       }
     }
   }
@@ -1859,32 +2053,67 @@ class WatchActivity : Activity() {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER
     }
-    val pill = LinearLayout(this).apply {
+    container.addView(buildBackPillView(label, onClick), LinearLayout.LayoutParams(-2, -2))
+    add(container, 0)
+  }
+
+  private fun topBarWithMenu(backLabel: String, onBack: () -> Unit, onMenu: () -> Unit) {
+    val container = LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
-      gravity = Gravity.CENTER_VERTICAL
+      gravity = Gravity.CENTER
+    }
+    container.addView(buildBackPillView(backLabel, onBack), LinearLayout.LayoutParams(-2, -2))
+    val menuButton = LinearLayout(this).apply {
+      orientation = LinearLayout.HORIZONTAL
+      gravity = Gravity.CENTER
       background = rounded(T3Theme.CARD, 16, strokeColor = T3Theme.BORDER)
       foreground = RippleDrawable(rippleTint, null, rounded(Color.WHITE, 16))
-      setPadding(dp(8), dp(5), dp(11), dp(5))
+      setPadding(dp(9), dp(5), dp(9), dp(5))
       minimumHeight = dp(32)
+      minimumWidth = dp(36)
       isEnabled = !mutating
       alpha = if (mutating) 0.5f else 1f
+      contentDescription = "Menu"
       attachPressFeedback(this)
-      setOnClickListener { if (!mutating) onClick() }
+      setOnClickListener { if (!mutating) onMenu() }
       addView(
         ImageView(this@WatchActivity).apply {
-          setImageResource(R.drawable.ic_arrow_back)
-          imageTintList = mutedTint
+          setImageResource(R.drawable.ic_menu)
+          imageTintList = ColorStateList.valueOf(T3Theme.FOREGROUND)
         },
-        LinearLayout.LayoutParams(dp(14), dp(14)),
-      )
-      addView(
-        text(label, 12, T3Theme.FOREGROUND_MUTED, fontMedium).apply {
-          setPadding(dp(3), 0, 0, 0)
-        },
+        LinearLayout.LayoutParams(dp(16), dp(16)),
       )
     }
-    container.addView(pill, LinearLayout.LayoutParams(-2, -2))
+    container.addView(
+      menuButton,
+      LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) },
+    )
     add(container, 0)
+  }
+
+  private fun buildBackPillView(label: String, onClick: () -> Unit): View = LinearLayout(this).apply {
+    orientation = LinearLayout.HORIZONTAL
+    gravity = Gravity.CENTER_VERTICAL
+    background = rounded(T3Theme.CARD, 16, strokeColor = T3Theme.BORDER)
+    foreground = RippleDrawable(rippleTint, null, rounded(Color.WHITE, 16))
+    setPadding(dp(8), dp(5), dp(11), dp(5))
+    minimumHeight = dp(32)
+    isEnabled = !mutating
+    alpha = if (mutating) 0.5f else 1f
+    attachPressFeedback(this)
+    setOnClickListener { if (!mutating) onClick() }
+    addView(
+      ImageView(this@WatchActivity).apply {
+        setImageResource(R.drawable.ic_arrow_back)
+        imageTintList = mutedTint
+      },
+      LinearLayout.LayoutParams(dp(14), dp(14)),
+    )
+    addView(
+      text(label, 12, T3Theme.FOREGROUND_MUTED, fontMedium).apply {
+        setPadding(dp(3), 0, 0, 0)
+      },
+    )
   }
 
   private fun sectionHeader(label: String) {
@@ -1932,7 +2161,12 @@ class WatchActivity : Activity() {
     setOnClickListener { if (!mutating) onClick() }
 
     if (leading != null) {
-      addView(leading, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+      val existing = leading.layoutParams
+      val lp = LinearLayout.LayoutParams(
+        existing?.width ?: -2,
+        existing?.height ?: -2,
+      ).apply { marginEnd = dp(8) }
+      addView(leading, lp)
     }
     val textCol = LinearLayout(this@WatchActivity).apply {
       orientation = LinearLayout.VERTICAL
@@ -1965,7 +2199,8 @@ class WatchActivity : Activity() {
   }
 
   private fun threadRowView(thread: ThreadRow, open: () -> Unit): View {
-    val statusTone = T3Theme.statusColor(thread.status)
+    val statusTone = if (thread.settled) T3Theme.STATUS_DONE else T3Theme.statusColor(thread.status)
+    val statusLabel = if (thread.settled) "Settled" else thread.status.label
     return LinearLayout(this).apply {
       orientation = LinearLayout.HORIZONTAL
       gravity = Gravity.CENTER_VERTICAL
@@ -1973,11 +2208,11 @@ class WatchActivity : Activity() {
       setPadding(dp(12), dp(8), dp(10), dp(9))
       foreground = RippleDrawable(rippleTint, null, rounded(Color.WHITE, 0))
       isEnabled = !mutating
-      alpha = if (mutating) 0.55f else 1f
+      alpha = if (mutating) 0.55f else if (thread.settled) 0.82f else 1f
       contentDescription = if (thread.project != null) {
-        "${thread.title}, ${thread.status.label}, ${thread.project}"
+        "${thread.title}, $statusLabel, ${thread.project}"
       } else {
-        "${thread.title}, ${thread.status.label}"
+        "${thread.title}, $statusLabel"
       }
       attachPressFeedback(this)
       setOnClickListener { if (!mutating) open() }
@@ -1987,9 +2222,9 @@ class WatchActivity : Activity() {
         val statusRow = LinearLayout(this@WatchActivity).apply {
           orientation = LinearLayout.HORIZONTAL
           gravity = Gravity.CENTER_VERTICAL
-          addView(statusDot(statusTone, halo = thread.status.priority <= 1, dotDp = 6))
+          addView(statusDot(statusTone, halo = !thread.settled && thread.status.priority <= 1, dotDp = 6))
           addView(
-            text(thread.status.label, 11, statusTone, fontBold).apply {
+            text(statusLabel, 11, statusTone, fontBold).apply {
               setPadding(dp(4), 0, 0, 0)
             },
           )
@@ -2026,9 +2261,9 @@ class WatchActivity : Activity() {
   private fun statusDot(color: Int, halo: Boolean, dotDp: Int = 8): View {
     val boxDp = if (halo) dotDp + 6 else dotDp
     val px = dp(boxDp)
-    return View(this).apply {
+    return DotView(this, px).apply {
       layoutParams = LinearLayout.LayoutParams(px, px)
-      background = DotDrawable(color, halo, dp(dotDp) * 0.5f, dp(dotDp + 4) * 0.5f)
+      background = DotDrawable(color, halo, dp(dotDp) * 0.5f, dp(dotDp + 4) * 0.5f, px)
     }
   }
 
@@ -2162,6 +2397,18 @@ class WatchActivity : Activity() {
     setTextColor(color)
     typeface = face
     if (tabular) fontFeatureSettings = "tnum"
+  }
+
+  private fun markdownText(
+    value: String,
+    size: Int,
+    color: Int,
+    face: Typeface,
+  ): TextView = TextView(this).apply {
+    text = formatMarkdown(value, T3Theme.CARD)
+    textSize = size.toFloat()
+    setTextColor(color)
+    typeface = face
   }
 
   private fun action(
@@ -2301,13 +2548,655 @@ class WatchActivity : Activity() {
 
   private fun dp(value: Int) = (value * density + 0.5f).toInt()
 
+  private fun renderOverlay() {
+    val active = overlay
+    overlayHost.removeAllViews()
+    if (active == null) {
+      overlayHost.visibility = View.GONE
+      return
+    }
+    overlayHost.visibility = View.VISIBLE
+    val round = resources.configuration.isScreenRound
+    val side = if (round) (resources.displayMetrics.widthPixels * 0.09f).toInt() else dp(10)
+    val sheet = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      background = rounded(T3Theme.CARD, 20, strokeColor = T3Theme.INPUT_BORDER)
+      setPadding(dp(12), dp(12), dp(12), dp(12))
+      isClickable = true
+    }
+
+    when (active) {
+      is Overlay.ThreadsMenu -> populateThreadsMenuOverlay(sheet, active)
+      is Overlay.ThreadMenu -> populateThreadMenuOverlay(sheet, active)
+      is Overlay.Transfer -> populateTransferOverlay(sheet, active)
+    }
+
+    val wrap = LinearLayout(this).apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = Gravity.CENTER
+      setPadding(side, dp(if (round) 24 else 12), side, dp(if (round) 36 else 16))
+      addView(sheet, LinearLayout.LayoutParams(-1, -2))
+    }
+    val modalScroll = ScrollView(this).apply {
+      isFillViewport = true
+      isFocusable = true
+      isFocusableInTouchMode = true
+      isVerticalScrollBarEnabled = true
+      setOnGenericMotionListener { view, event ->
+        if (event.action == MotionEvent.ACTION_SCROLL &&
+          event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)
+        ) {
+          val delta = (-event.getAxisValue(MotionEvent.AXIS_SCROLL) * rotaryFactor).toInt()
+          (view as ScrollView).smoothScrollBy(0, delta)
+          true
+        } else {
+          false
+        }
+      }
+      addView(wrap)
+    }
+    overlayHost.addView(modalScroll, FrameLayout.LayoutParams(-1, -1))
+    modalScroll.requestFocus()
+    sheet.alpha = 0f
+    sheet.scaleX = 0.96f
+    sheet.scaleY = 0.96f
+    sheet.animate()
+      .alpha(1f)
+      .scaleX(1f)
+      .scaleY(1f)
+      .setDuration(130L)
+      .setInterpolator(transitionInterpolator)
+      .start()
+  }
+
+  private fun populateThreadsMenuOverlay(sheet: LinearLayout, menu: Overlay.ThreadsMenu) {
+    val machine = machines[menu.origin] ?: run {
+      dismissOverlay()
+      return
+    }
+    val showingSettled = showSettledByOrigin[menu.origin] == true
+    sheet.addView(
+      text("Menu", 15, T3Theme.FOREGROUND, fontBold).apply { gravity = Gravity.CENTER },
+      LinearLayout.LayoutParams(-1, -2),
+    )
+    sheet.addView(
+      text(machine.machine.label, 11, T3Theme.FOREGROUND_MUTED, fontRegular).apply {
+        gravity = Gravity.CENTER
+        setPadding(0, dp(2), 0, dp(8))
+      },
+      LinearLayout.LayoutParams(-1, -2),
+    )
+    val group = groupedContainer()
+    group.addView(
+      groupedRow(
+        title = if (showingSettled) "Hide settled threads" else "Show settled threads",
+        subtitle = if (showingSettled) "Showing active & settled" else "Include completed/settled",
+        leading = menuIcon(R.drawable.ic_check_circle, if (showingSettled) T3Theme.STATUS_DONE else T3Theme.FOREGROUND_MUTED),
+        showChevron = true,
+      ) {
+        showSettledByOrigin[menu.origin] = !showingSettled
+        dismissOverlay()
+        refresh(menu.origin)
+      },
+      LinearLayout.LayoutParams(-1, -2),
+    )
+    group.addView(hairlineDivider(marginStartDp = 12))
+    group.addView(
+      groupedRow(
+        title = "New thread",
+        subtitle = "Start a task on ${machine.machine.label}",
+        leading = menuIcon(R.drawable.ic_t3_new_thread, T3Theme.FOREGROUND),
+        showChevron = true,
+      ) {
+        dismissOverlay()
+        if (!machine.canOperate) {
+          show(Screen.Add(menu.origin, wantActions = true))
+        } else {
+          val target = Screen.NewThread(menu.origin, machine.snapshot?.projects.orEmpty())
+          show(target)
+          if (target.projects.isNotEmpty()) readProviders(target)
+        }
+      },
+      LinearLayout.LayoutParams(-1, -2),
+    )
+    group.addView(hairlineDivider(marginStartDp = 12))
+    group.addView(
+      groupedRow(
+        title = "Usage & subscriptions",
+        subtitle = "View all limits & spend",
+        leading = menuIcon(R.drawable.ic_t3_usage, T3Theme.FOREGROUND),
+        showChevron = true,
+      ) {
+        dismissOverlay()
+        val target = Screen.Usage(menu.origin)
+        show(target)
+        readUsage(target)
+      },
+      LinearLayout.LayoutParams(-1, -2),
+    )
+    group.addView(hairlineDivider(marginStartDp = 12))
+    group.addView(
+      groupedRow(
+        title = "Link another machine",
+        subtitle = "Pair another T3 server",
+        leading = menuIcon(R.drawable.ic_link, T3Theme.FOREGROUND),
+        showChevron = true,
+      ) {
+        dismissOverlay()
+        show(Screen.Add())
+      },
+      LinearLayout.LayoutParams(-1, -2),
+    )
+    group.addView(hairlineDivider(marginStartDp = 12))
+    group.addView(
+      groupedRow(
+        title = "Manage machine",
+        subtitle = "Projects, links & access",
+        leading = menuIcon(R.drawable.ic_t3_settings, T3Theme.FOREGROUND_MUTED),
+        showChevron = true,
+      ) {
+        dismissOverlay()
+        show(Screen.Manage(machine.machine))
+        loadPeerLinks(menu.origin)
+      },
+      LinearLayout.LayoutParams(-1, -2),
+    )
+    sheet.addView(group, LinearLayout.LayoutParams(-1, -2))
+    sheet.addView(
+      pillButton("Close", ButtonTone.Secondary) { dismissOverlay() },
+      LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) },
+    )
+  }
+
+  private fun populateThreadMenuOverlay(sheet: LinearLayout, menu: Overlay.ThreadMenu) {
+    val target = menu.target
+    val detail = target.detail
+    val isSettled = detail?.settled ?: target.thread.settled
+    val canOperate = detail?.canOperate ?: (machines[target.origin]?.canOperate == true)
+    val activeRunId = detail?.activeRunId
+
+    sheet.addView(
+      text("Thread menu", 15, T3Theme.FOREGROUND, fontBold).apply { gravity = Gravity.CENTER },
+      LinearLayout.LayoutParams(-1, -2),
+    )
+    sheet.addView(
+      text(detail?.title ?: target.thread.title, 11, T3Theme.FOREGROUND_MUTED, fontRegular).apply {
+        gravity = Gravity.CENTER
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(0, dp(2), 0, dp(8))
+      },
+      LinearLayout.LayoutParams(-1, -2),
+    )
+
+    val group = groupedContainer()
+    var rows = 0
+    if (detail != null && !detail.archived) {
+      if (canOperate && activeRunId == null && !detail.hasPendingRequests) {
+        group.addView(
+          groupedRow(
+            title = if (isSettled) "Unsettle (Reopen)" else "Settle (Mark done)",
+            subtitle = if (isSettled) "Move back to active list" else "Mark thread complete",
+            leading = menuIcon(R.drawable.ic_check_circle, if (isSettled) T3Theme.STATUS_WORKING else T3Theme.STATUS_DONE),
+            showChevron = true,
+          ) {
+            dismissOverlay()
+            val id = target.thread.id
+            val command = if (isSettled) ThreadAction.reopen(id) else ThreadAction.settle(id, detail.latestRunId)
+            send(target, command)
+          },
+          LinearLayout.LayoutParams(-1, -2),
+        )
+        rows++
+      } else if (!canOperate) {
+        group.addView(
+          groupedRow(
+            title = "Pair for actions",
+            subtitle = "Enable settle, reply & stop",
+            leading = menuIcon(R.drawable.ic_check_circle, T3Theme.WARNING_FG),
+            showChevron = true,
+          ) {
+            dismissOverlay()
+            show(Screen.Add(target.origin, wantActions = true))
+          },
+          LinearLayout.LayoutParams(-1, -2),
+        )
+        rows++
+      }
+      if (activeRunId != null && canOperate) {
+        if (rows > 0) group.addView(hairlineDivider(marginStartDp = 12))
+        group.addView(
+          groupedRow(
+            title = "Stop run",
+            subtitle = "Interrupt active agent turn",
+            subtitleColor = T3Theme.DANGER_FG,
+            leading = statusDot(T3Theme.DANGER_FG, halo = false, dotDp = 7),
+            showChevron = true,
+          ) {
+            dismissOverlay()
+            show(
+              Screen.ConfirmAction(
+                target,
+                ThreadAction.stop(target.thread.id, activeRunId),
+                "Interrupt this run and pause its queue.",
+              ),
+            )
+          },
+          LinearLayout.LayoutParams(-1, -2),
+        )
+        rows++
+      }
+      if (canOperate) {
+        if (rows > 0) group.addView(hairlineDivider(marginStartDp = 12))
+        group.addView(
+          groupedRow(
+            title = "Reply",
+            subtitle = "Send a follow-up message",
+            leading = menuIcon(R.drawable.ic_t3_new_thread, T3Theme.FOREGROUND),
+            showChevron = true,
+          ) {
+            dismissOverlay()
+            show(Screen.Reply(target))
+          },
+          LinearLayout.LayoutParams(-1, -2),
+        )
+        rows++
+      }
+    }
+
+    if (target.origin != DemoEnvironment.DEMO_ORIGIN) {
+      if (rows > 0) group.addView(hairlineDivider(marginStartDp = 12))
+      group.addView(
+        groupedRow(
+          title = "Transfer to machine",
+          subtitle = "Continue on another machine",
+          leading = menuIcon(R.drawable.ic_transfer, T3Theme.STATUS_WORKING),
+          showChevron = true,
+        ) {
+          showOverlay(Overlay.Transfer(target))
+        },
+        LinearLayout.LayoutParams(-1, -2),
+      )
+      rows++
+    }
+
+    if (rows > 0) group.addView(hairlineDivider(marginStartDp = 12))
+    group.addView(
+      groupedRow(
+        title = "Refresh thread",
+        subtitle = "Reload latest messages",
+        leading = menuIcon(R.drawable.ic_refresh, T3Theme.FOREGROUND_MUTED),
+        showChevron = true,
+      ) {
+        dismissOverlay()
+        openThread(target)
+      },
+      LinearLayout.LayoutParams(-1, -2),
+    )
+
+    sheet.addView(group, LinearLayout.LayoutParams(-1, -2))
+    sheet.addView(
+      pillButton("Close", ButtonTone.Secondary) { dismissOverlay() },
+      LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) },
+    )
+  }
+
+  private fun populateTransferOverlay(sheet: LinearLayout, transfer: Overlay.Transfer) {
+    val sourceOrigin = transfer.target.origin
+    val sourceLabel = machines[sourceOrigin]?.machine?.label ?: "this machine"
+    val threadTitle = transfer.target.detail?.title ?: transfer.target.thread.title
+
+    sheet.addView(
+      text("Transfer thread", 15, T3Theme.FOREGROUND, fontBold).apply { gravity = Gravity.CENTER },
+      LinearLayout.LayoutParams(-1, -2),
+    )
+    sheet.addView(
+      text(threadTitle, 11, T3Theme.FOREGROUND_MUTED, fontRegular).apply {
+        gravity = Gravity.CENTER
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        setPadding(0, dp(2), 0, dp(8))
+      },
+      LinearLayout.LayoutParams(-1, -2),
+    )
+
+    transfer.error?.let { err ->
+      sheet.addView(
+        buildNoticeCard(err, danger = false),
+        LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) },
+      )
+    }
+
+    val destOrigin = transfer.selectedOrigin
+    if (destOrigin == null) {
+      val others = machines.values.filter {
+        it.machine.origin != sourceOrigin && it.machine.origin != DemoEnvironment.DEMO_ORIGIN
+      }
+      if (others.isEmpty()) {
+        sheet.addView(
+          text(
+            "Link another T3 Code machine to transfer this thread.",
+            12,
+            T3Theme.FOREGROUND_MUTED,
+            fontRegular,
+          ).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(2), 0, dp(8))
+          },
+          LinearLayout.LayoutParams(-1, -2),
+        )
+        sheet.addView(
+          pillButton("Link another machine", ButtonTone.Primary, iconRes = R.drawable.ic_link) {
+            dismissOverlay()
+            show(Screen.Add(wantActions = true))
+          },
+          LinearLayout.LayoutParams(-1, -2),
+        )
+      } else {
+        sheet.addView(
+          text("SELECT DESTINATION", 10, T3Theme.FOREGROUND_TERTIARY, fontBold).apply {
+            letterSpacing = 0.08f
+            setPadding(dp(2), 0, 0, dp(5))
+          },
+          LinearLayout.LayoutParams(-1, -2),
+        )
+        val group = groupedContainer()
+        for (i in others.indices) {
+          if (i > 0) group.addView(hairlineDivider(marginStartDp = 12))
+          val candidate = others[i]
+          group.addView(
+            groupedRow(
+              title = candidate.machine.label,
+              subtitle = if (candidate.canOperate) "Ready to receive" else "Tap to enable actions",
+              subtitleColor = if (candidate.canOperate) T3Theme.STATUS_CONNECTED else T3Theme.WARNING_FG,
+              leading = statusDot(
+                if (candidate.canOperate) T3Theme.STATUS_CONNECTED else T3Theme.WARNING_FG,
+                halo = false,
+                dotDp = 6,
+              ),
+              showChevron = true,
+            ) {
+              if (!candidate.canOperate) {
+                dismissOverlay()
+                show(Screen.Add(candidate.machine.origin, wantActions = true))
+              } else {
+                transfer.selectedOrigin = candidate.machine.origin
+                transfer.error = null
+                loadTransferTarget(transfer)
+              }
+            },
+            LinearLayout.LayoutParams(-1, -2),
+          )
+        }
+        sheet.addView(group, LinearLayout.LayoutParams(-1, -2))
+        sheet.addView(
+          pillButton("Link another machine", ButtonTone.Secondary, iconRes = R.drawable.ic_link) {
+            dismissOverlay()
+            show(Screen.Add(wantActions = true))
+          },
+          LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) },
+        )
+      }
+      sheet.addView(
+        pillButton("Cancel", ButtonTone.Secondary) { dismissOverlay() },
+        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) },
+      )
+      return
+    }
+
+    val destLabel = machines[destOrigin]?.machine?.label ?: destOrigin
+    sheet.addView(
+      text("$sourceLabel → $destLabel", 11, T3Theme.STATUS_WORKING, fontBold).apply {
+        gravity = Gravity.CENTER
+        setPadding(0, 0, 0, dp(8))
+      },
+      LinearLayout.LayoutParams(-1, -2),
+    )
+
+    if (transfer.loadingTarget) {
+      sheet.addView(
+        text("Loading destination projects…", 12, T3Theme.FOREGROUND_MUTED, fontRegular).apply {
+          gravity = Gravity.CENTER
+          setPadding(0, dp(4), 0, dp(10))
+        },
+        LinearLayout.LayoutParams(-1, -2),
+      )
+      sheet.addView(
+        pillButton("Cancel", ButtonTone.Secondary) { dismissOverlay() },
+        LinearLayout.LayoutParams(-1, -2),
+      )
+      return
+    }
+
+    val projects = transfer.targetProjects.orEmpty()
+    val providers = transfer.targetProviders.orEmpty()
+    val selectedProject = transfer.selectedProject
+
+    if (projects.isEmpty()) {
+      sheet.addView(
+        text("No projects found on $destLabel.", 12, T3Theme.FOREGROUND_MUTED, fontRegular).apply {
+          gravity = Gravity.CENTER
+          setPadding(0, dp(2), 0, dp(8))
+        },
+        LinearLayout.LayoutParams(-1, -2),
+      )
+      sheet.addView(
+        pillButton("Choose another machine", ButtonTone.Secondary) {
+          transfer.selectedOrigin = null
+          transfer.targetProjects = null
+          transfer.targetProviders = null
+          transfer.selectedProject = null
+          renderOverlay()
+        },
+        LinearLayout.LayoutParams(-1, -2),
+      )
+      sheet.addView(
+        pillButton("Cancel", ButtonTone.Secondary) { dismissOverlay() },
+        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) },
+      )
+      return
+    }
+
+    if (selectedProject == null) {
+      sheet.addView(
+        text("SELECT PROJECT ON $destLabel", 10, T3Theme.FOREGROUND_TERTIARY, fontBold).apply {
+          letterSpacing = 0.08f
+          setPadding(dp(2), 0, 0, dp(5))
+        },
+        LinearLayout.LayoutParams(-1, -2),
+      )
+      val group = groupedContainer()
+      for (i in projects.indices) {
+        if (i > 0) group.addView(hairlineDivider(marginStartDp = 12))
+        val proj = projects[i]
+        group.addView(
+          groupedRow(proj.title, showChevron = true) {
+            transfer.selectedProject = proj
+            transfer.error = null
+            renderOverlay()
+          },
+          LinearLayout.LayoutParams(-1, -2),
+        )
+      }
+      sheet.addView(group, LinearLayout.LayoutParams(-1, -2))
+      sheet.addView(
+        pillButton("Back", ButtonTone.Secondary) {
+          transfer.selectedOrigin = null
+          renderOverlay()
+        },
+        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) },
+      )
+      return
+    }
+
+    val modelPair = pickTransferModel(selectedProject, providers)
+    val summaryCard = groupedContainer().apply {
+      setPadding(dp(10), dp(8), dp(10), dp(8))
+      addView(text("Project: ${selectedProject.title}", 12, T3Theme.FOREGROUND, fontMedium))
+      addView(
+        text(
+          if (modelPair != null) "${modelPair.first.label} · ${modelPair.second}" else "No available model",
+          11,
+          if (modelPair != null) T3Theme.FOREGROUND_MUTED else T3Theme.DANGER_FG,
+          fontRegular,
+        ).apply { setPadding(0, dp(2), 0, 0) },
+      )
+    }
+    sheet.addView(summaryCard, LinearLayout.LayoutParams(-1, -2))
+
+    val canSettleSource = transfer.target.detail?.canOperate == true && transfer.target.detail?.activeRunId == null
+    var settleBox: CheckBox? = null
+    if (canSettleSource) {
+      val box = styledCheckBox("Settle original thread", transfer.settleOriginal).apply {
+        setOnCheckedChangeListener { _, checked -> transfer.settleOriginal = checked }
+      }
+      settleBox = box
+      sheet.addView(box, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+    }
+
+    if (modelPair != null) {
+      sheet.addView(
+        pillButton("Transfer now", ButtonTone.Primary, iconRes = R.drawable.ic_transfer) {
+          val settle = settleBox?.isChecked ?: false
+          executeTransfer(transfer, destOrigin, selectedProject, modelPair.first, modelPair.second, settle)
+        },
+        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) },
+      )
+    }
+    if (projects.size > 1) {
+      sheet.addView(
+        pillButton("Change project", ButtonTone.Secondary) {
+          transfer.selectedProject = null
+          renderOverlay()
+        },
+        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) },
+      )
+    }
+    sheet.addView(
+      pillButton("Cancel", ButtonTone.Secondary) { dismissOverlay() },
+      LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) },
+    )
+  }
+
+  private fun loadTransferTarget(transfer: Overlay.Transfer) {
+    val destOrigin = transfer.selectedOrigin ?: return
+    val cachedSnap = machines[destOrigin]?.snapshot
+    val cachedConf = configCache[destOrigin]?.takeIf { !it.isExpired() }
+    if (cachedSnap != null && cachedConf != null) {
+      transfer.targetProjects = cachedSnap.projects
+      transfer.targetProviders = cachedConf.providers
+      transfer.selectedProject = matchTransferProject(transfer.target.thread.project, cachedSnap.projects)
+      transfer.loadingTarget = false
+      renderOverlay()
+      return
+    }
+    transfer.loadingTarget = true
+    transfer.error = null
+    renderOverlay()
+    worker.execute {
+      try {
+        val destSession = session(destOrigin)
+        val api = apiFor(destOrigin)
+        val snap = cachedSnap ?: api.refresh(destSession, store::save)
+        val providers = if (cachedConf != null) {
+          cachedConf.providers
+        } else {
+          val conf = api.config(destSession, store::save)
+          val list = providerChoices(conf)
+          val wins = usageWindows(conf)
+          onUi { configCache[destOrigin] = CachedConfig(list, wins, System.currentTimeMillis()) }
+          list
+        }
+        onUi {
+          if (overlay === transfer && transfer.selectedOrigin == destOrigin) {
+            transfer.targetProjects = snap.projects
+            transfer.targetProviders = providers
+            transfer.selectedProject = matchTransferProject(transfer.target.thread.project, snap.projects)
+            transfer.loadingTarget = false
+            renderOverlay()
+          }
+        }
+      } catch (error: Exception) {
+        onUi {
+          if (overlay === transfer) {
+            transfer.loadingTarget = false
+            transfer.error = displayIssue(error).message
+            transfer.selectedOrigin = null
+            renderOverlay()
+          }
+        }
+      }
+    }
+  }
+
+  private fun executeTransfer(
+    transfer: Overlay.Transfer,
+    destOrigin: String,
+    project: ProjectChoice,
+    provider: ProviderChoice,
+    model: String,
+    settleOriginal: Boolean,
+  ) {
+    val sourceTarget = transfer.target
+    val sourceOrigin = sourceTarget.origin
+    val sourceLabel = machines[sourceOrigin]?.machine?.label ?: "previous machine"
+    val title = sourceTarget.detail?.title ?: sourceTarget.thread.title
+    val prompt = buildTransferPrompt(sourceLabel, title, sourceTarget.detail)
+    val payload = launchPayload(project, provider, model, prompt, explicitTitle = title)
+    dismissOverlay()
+    mutateWork("Transferring thread…") {
+      val destApi = apiFor(destOrigin)
+      val newId = destApi.launch(session(destOrigin), store::save, payload)
+      if (settleOriginal && sourceTarget.detail?.canOperate == true) {
+        runCatching {
+          apiFor(sourceOrigin).dispatch(
+            session(sourceOrigin),
+            ThreadAction.settle(sourceTarget.thread.id, sourceTarget.detail?.latestRunId),
+            store::save,
+          )
+        }
+      }
+      val newThread = Screen.OpenThread(
+        destOrigin,
+        ThreadRow(newId, title, project.title, ThreadStatus.Queued),
+      )
+      onUi {
+        detailCache.remove("$sourceOrigin|${sourceTarget.thread.id}")
+        show(newThread)
+      }
+      val detail = destApi.detail(session(destOrigin), newId, store::save)
+      onUi {
+        detailCache["$destOrigin|$newId"] = detail
+        newThread.detail = detail
+        if (screen === newThread) render()
+      }
+    }
+  }
+
+  private fun menuIcon(iconRes: Int, tintColor: Int): View = ImageView(this).apply {
+    setImageResource(iconRes)
+    imageTintList = ColorStateList.valueOf(tintColor)
+    layoutParams = LinearLayout.LayoutParams(dp(16), dp(16))
+  }
+
+  private class DotView(context: Context, private val sizePx: Int) : View(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+      setMeasuredDimension(resolveSize(sizePx, widthMeasureSpec), resolveSize(sizePx, heightMeasureSpec))
+    }
+  }
+
   private class DotDrawable(
     private val color: Int,
     private val halo: Boolean,
     private val dotRadius: Float,
     private val haloRadius: Float,
+    private val sizePx: Int,
   ) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun getIntrinsicWidth(): Int = sizePx
+
+    override fun getIntrinsicHeight(): Int = sizePx
 
     override fun draw(canvas: Canvas) {
       val cx = bounds.exactCenterX()
@@ -2388,6 +3277,20 @@ class WatchActivity : Activity() {
       val description: String,
     ) : Screen
     data object Updates : Screen
+  }
+
+  private sealed interface Overlay {
+    data class ThreadsMenu(val origin: String) : Overlay
+    data class ThreadMenu(val target: Screen.OpenThread) : Overlay
+    class Transfer(val target: Screen.OpenThread) : Overlay {
+      var selectedOrigin: String? = null
+      var targetProjects: List<ProjectChoice>? = null
+      var targetProviders: List<ProviderChoice>? = null
+      var selectedProject: ProjectChoice? = null
+      var settleOriginal: Boolean = true
+      var loadingTarget: Boolean = false
+      var error: String? = null
+    }
   }
 
   private data class MachineView(
