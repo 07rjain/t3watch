@@ -1256,3 +1256,43 @@ a:focus-visible {
     padding: 20px 26px 32px;
   }
 }
+
+
+@keyframes watchScreenEnter {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.w-enter {
+  animation: watchScreenEnter 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.w-pill,
+.w-back-pill,
+.w-row {
+  transition: transform 90ms ease, background-color 140ms ease, opacity 140ms ease;
+}
+
+.w-pill:active,
+.w-back-pill:active,
+.w-row:active {
+  transform: scale(0.97);
+}
+
+.tick-mark {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.nav-companion {
+  font-size: 12px;
+  color: #838383;
+  font-weight: 500;
+}

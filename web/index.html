@@ -4,17 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0a0a0a" />
-    <title>T3 Watch — Standalone Wear OS client for T3 Code</title>
+    <title>Tick — Pair Your Wear OS Smartwatch with T3 Code</title>
     <meta
       name="description"
-      content="Monitor T3 Code environments, triage agent threads, approve tool calls once, reply from your wrist, and track provider limits on Wear OS 3+."
+      content="Tick is a standalone Wear OS 3+ smartwatch companion built to pair directly with T3 Code. Triage agent threads, approve tool calls once, send replies, and track provider limits from your wrist."
     />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="T3 Watch — Wear OS client for T3 Code" />
+    <meta property="og:title" content="Tick — Wear OS Smartwatch Companion for T3 Code" />
     <meta
       property="og:description"
-      content="Standalone Wear OS 3+ APK for T3 Code. Pair multiple machines over HTTPS + DPoP, approve runs inline, and monitor provider quotas."
+      content="Pair your Wear OS smartwatch directly with your T3 Code desktop or CLI machines over HTTPS + DPoP. Approve agent runs inline, queue replies, and monitor provider quotas."
     />
+    <meta property="og:url" content="https://tickwatch.subdomain.wtf" />
     <meta name="twitter:card" content="summary" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   </head>
@@ -22,18 +23,27 @@
     <div class="page">
       <nav class="nav" id="top-nav">
         <div class="nav-inner">
-          <a href="#" class="nav-brand" aria-label="T3 Watch home">
-            <svg class="t3-mark" viewBox="15.5309 37 94.3941 56.96" fill="currentColor" aria-hidden="true">
-              <path d="M33.4509 93V47.56H15.5309V37H64.3309V47.56H46.4109V93H33.4509ZM86.7253 93.96C82.832 93.96 78.9653 93.4533 75.1253 92.44C71.2853 91.3733 68.032 89.88 65.3653 87.96L70.4053 78.04C72.5386 79.5867 75.0186 80.8133 77.8453 81.72C80.672 82.6267 83.5253 83.08 86.4053 83.08C89.6586 83.08 92.2186 82.44 94.0853 81.16C95.952 79.88 96.8853 78.12 96.8853 75.88C96.8853 73.7467 96.0586 72.0667 94.4053 70.84C92.752 69.6133 90.0853 69 86.4053 69H80.4853V60.44L96.0853 42.76L97.5253 47.4H68.1653V37H107.365V45.4L91.8453 63.08L85.2853 59.32H89.0453C95.9253 59.32 101.125 60.8667 104.645 63.96C108.165 67.0533 109.925 71.0267 109.925 75.88C109.925 79.0267 109.099 81.9867 107.445 84.76C105.792 87.48 103.259 89.6933 99.8453 91.4C96.432 93.1067 92.0586 93.96 86.7253 93.96Z" />
+          <a href="#" class="nav-brand" aria-label="Tick home">
+            <svg class="tick-mark" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="9.25" stroke="currentColor" stroke-width="1.75" stroke-opacity="0.34" />
+              <circle cx="12" cy="5.4" r="1.15" fill="#34d399" />
+              <path
+                d="M8.1 12.6 L10.9 15.4 L16.2 9.6"
+                stroke="currentColor"
+                stroke-width="2.35"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
             </svg>
-            <span class="nav-brand-name">Watch</span>
-            <span class="version-pill">v0.6.0</span>
+            <span class="nav-brand-name">Tick</span>
+            <span class="nav-companion">for T3 Code</span>
+            <span class="version-pill" data-release-tag>v0.7.0</span>
           </a>
 
           <div class="nav-links">
             <a class="nav-link" href="#preview">Screens</a>
-            <a class="nav-link" href="#features">Features</a>
-            <a class="nav-link" href="#install">Install</a>
+            <a class="nav-link" href="#features">What it does</a>
+            <a class="nav-link" href="#install">Pair &amp; Install</a>
             <a class="nav-link" href="#releases">Releases</a>
             <a
               class="nav-github"
@@ -56,60 +66,62 @@
             <div class="hero-copy">
               <div class="eyebrow-row">
                 <span class="status-dot-inline" aria-hidden="true"></span>
-                <span class="eyebrow">Wear OS 3+ &middot; Standalone APK &middot; v0.6.0</span>
+                <span class="eyebrow">T3 Code &rarr; Smartwatch Companion &middot; Wear OS 3+ &middot; <span data-release-tag>v0.7.0</span></span>
               </div>
 
-              <h1 class="hero-title">Your coding agents, right on your wrist.</h1>
+              <h1 class="hero-title">Pair your smartwatch with T3 Code.</h1>
 
               <p class="hero-subtitle">
-                T3 Watch pairs directly with your T3 Code machines over HTTPS and DPoP.
-                Check which threads need attention, approve tool calls once, queue replies,
-                start new threads, and keep an eye on provider limits without pulling out your phone.
+                <strong>Tick</strong> is a standalone Wear OS smartwatch app built to pair directly with your
+                <a href="https://t3.codes" target="_blank" rel="noopener noreferrer" style="color:#f5f5f5;text-decoration:underline;text-underline-offset:3px">T3 Code</a>
+                desktop or CLI machines over HTTPS and DPoP. See which coding agents need attention, approve tool
+                calls once, send follow-up prompts, launch new threads, and check provider limits right from your wrist.
               </p>
 
               <div class="hero-actions">
                 <a
                   class="btn btn-primary btn-lg"
-                  href="https://github.com/07rjain/t3watch/releases/download/v0.6.0/T3-Watch-Standalone-0.6.0.apk"
+                  data-release-apk
+                  href="https://github.com/07rjain/t3watch/releases/download/v0.7.0/Tick-0.7.0-direct.apk"
                 >
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                     <polyline points="7 10 12 15 17 10" />
                     <line x1="12" y1="15" x2="12" y2="3" />
                   </svg>
-                  <span>Download v0.6.0 APK</span>
+                  <span>Download <span data-release-tag>v0.7.0</span> APK</span>
                 </a>
                 <a
                   class="btn btn-secondary btn-lg"
-                  href="https://github.com/07rjain/t3watch"
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  href="#pair"
                 >
-                  <span>View Source</span>
+                  <span>How to Pair with T3 Code</span>
                 </a>
               </div>
 
               <div class="artifact-card">
                 <div class="artifact-meta">
-                  <span>T3-Watch-Standalone-0.6.0.apk</span>
+                  <span id="apk-name">Tick-0.7.0-direct.apk</span>
                   <span class="sep">&middot;</span>
-                  <span class="tabular">153 KB</span>
+                  <span class="tabular" id="apk-size">165 KB</span>
                   <span class="sep">&middot;</span>
-                  <span>API 30+</span>
+                  <span>Wear OS 3+ (API 30+)</span>
                   <a
                     class="artifact-link"
-                    href="https://github.com/07rjain/t3watch/releases/tag/v0.6.0"
+                    data-release-url
+                    href="https://github.com/07rjain/t3watch/releases/tag/v0.7.0"
                     target="_blank"
                     rel="noopener noreferrer"
                   >Release notes</a>
                 </div>
                 <div class="checksum-row">
                   <span class="checksum-label">SHA-256</span>
-                  <code class="checksum-value" id="sha-value">e6cab805574885c55d107811e99dee065a304bedde86e9370f65bfa67344787a</code>
+                  <code class="checksum-value" id="sha-value">9c90d27d2866653ff60ebbfe20503c2aabf1c0d954c931a5cd440993a6f51da0</code>
                   <button
                     class="copy-btn"
+                    id="sha-copy"
                     type="button"
-                    data-copy="e6cab805574885c55d107811e99dee065a304bedde86e9370f65bfa67344787a"
+                    data-copy="9c90d27d2866653ff60ebbfe20503c2aabf1c0d954c931a5cd440993a6f51da0"
                     aria-label="Copy SHA-256 checksum"
                   >Copy</button>
                 </div>
@@ -118,7 +130,7 @@
 
             <div class="hero-stage">
               <div class="showcase-shell">
-                <div class="screen-tabs" role="tablist" aria-label="T3 Watch screens">
+                <div class="screen-tabs" role="tablist" aria-label="Tick watch screens">
                   <button class="screen-tab is-active" type="button" role="tab" aria-selected="true" data-screen="machines">Machines</button>
                   <button class="screen-tab" type="button" role="tab" aria-selected="false" data-screen="threads">Threads</button>
                   <button class="screen-tab" type="button" role="tab" aria-selected="false" data-screen="detail">Thread Detail</button>
@@ -144,11 +156,12 @@
         <section class="section" id="features">
           <div class="container">
             <div class="section-head">
-              <span class="eyebrow">Built for Wear OS</span>
-              <h2 class="section-title">T3 Code Android’s dark system, distilled for a 44mm dial.</h2>
+              <span class="eyebrow">What Tick is for</span>
+              <h2 class="section-title">Your T3 Code coding agents, always one glance away.</h2>
               <p class="section-desc">
-                Pure Kotlin and native Android Views with zero third-party runtime dependencies — just 153 KB signed, with built-in SHA-256 verified updates and release notes.
-                Every surface, grouped card, status halo, and quota track maps straight from T3 Code’s mobile tokens.
+                Tick is an independent, open-source Wear OS companion built specifically for T3 Code environments.
+                Zero third-party runtime dependencies, hardware-accelerated transitions, rotary crown scrolling,
+                and offline Demo Mode right out of the box.
               </p>
             </div>
 
@@ -160,10 +173,10 @@
                     <path d="M7 11V7a5 5 0 0 1 10 0v4" />
                   </svg>
                 </div>
-                <h3>Multi-machine DPoP pairing</h3>
+                <h3>Direct T3 Code pairing</h3>
                 <p>
                   Pair any number of T3 Code hosts using one-time HTTPS pairing links or 12-character codes.
-                  Each machine gets its own DPoP proof key stored on the watch.
+                  Each machine binds to its own hardware-backed Android Keystore DPoP key — zero relay servers.
                 </p>
               </article>
 
@@ -173,7 +186,7 @@
                     <path d="M20,2H4C2.9,2 2,2.9 2,4V22L6,18H20C21.1,18 22,17.1 22,16V4C22,2.9 21.1,2 20,2ZM20,16H5.17L4,17.17V4H20V16ZM6,6H18V8H6V6ZM6,10H16V12H6V10Z" />
                   </svg>
                 </div>
-                <h3>Attention-first triage</h3>
+                <h3>Attention-first thread triage</h3>
                 <p>
                   Threads automatically sort into <strong>Needs attention</strong>, <strong>Working</strong>,
                   and <strong>Recent</strong> so blocked approvals always sit at the top of the dial.
@@ -186,10 +199,10 @@
                     <path d="M20 6 9 17l-5-5" />
                   </svg>
                 </div>
-                <h3>Inline one-time approvals</h3>
+                <h3>Approve tool calls from your wrist</h3>
                 <p>
-                  Review proposed plans, read recent turns and earlier pages, and approve or decline
-                  supported tool calls once right inside the conversation.
+                  Review proposed plans, inspect recent messages, and approve once or decline supported
+                  command and file-change requests without reaching for your phone or laptop.
                 </p>
               </article>
 
@@ -201,7 +214,7 @@
                 </div>
                 <h3>Start threads &amp; Git workspaces</h3>
                 <p>
-                  Pick a project, provider, and model to kick off a new approval-required thread,
+                  Pick a project, provider, and model to launch a new approval-required coding thread,
                   or initialize a new T3-managed Git project folder on the host.
                 </p>
               </article>
@@ -215,7 +228,7 @@
                 <h3>Usage &amp; remaining-quota bars</h3>
                 <p>
                   Check live provider windows with Claude, Codex, and OpenCode color coding, low-quota alerts,
-                  and optional today’s token and estimated cost totals.
+                  and optional today’s token and estimated spend totals.
                 </p>
               </article>
 
@@ -226,10 +239,10 @@
                     <path d="M12 7v5l3 2" />
                   </svg>
                 </div>
-                <h3>Reply, queue, stop, or settle</h3>
+                <h3>Fast, native &amp; rotary-ready</h3>
                 <p>
-                  Send follow-up prompts that queue behind an active turn, interrupt a runaway run,
-                  mark finished threads done, or reopen them anytime.
+                  Under 200 KB signed with zero third-party runtime dependencies, multiplexed WebSocket RPC,
+                  rotary crown scrolling, smooth screen transitions, and built-in offline Demo Mode.
                 </p>
               </article>
             </div>
@@ -240,10 +253,10 @@
           <div class="container">
             <div class="section-head">
               <span class="eyebrow">Quickstart</span>
-              <h2 class="section-title">Install in two minutes with Wireless debugging.</h2>
+              <h2 class="section-title">Install on Wear OS &amp; pair with T3 Code in two minutes.</h2>
               <p class="section-desc">
-                Sideload the signed APK straight onto any Wear OS 3+ watch using Android Platform Tools,
-                then pair with your T3 Code desktop or CLI host.
+                Sideload the signed Direct APK onto any Wear OS 3+ watch using Android Platform Tools (Google Play Store
+                release coming via <code>wtf.subdomain.tickwatch</code>), then pair directly with your T3 Code host.
               </p>
             </div>
 
@@ -252,7 +265,7 @@
                 <div class="guide-header">
                   <span class="guide-index">01</span>
                   <div>
-                    <h3>Install on Wear OS</h3>
+                    <h3>Install Tick on Wear OS</h3>
                     <p>Keep watch and computer on the same Wi-Fi network.</p>
                   </div>
                 </div>
@@ -279,11 +292,11 @@
                     <p>Use the connection port shown on the Wireless debugging screen (different from the pairing port).</p>
                     <div class="code-block">
                       <code>adb connect WATCH_IP:CONNECTION_PORT
-adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.6.0.apk</code>
+adb -s WATCH_IP:CONNECTION_PORT install -r Tick-0.7.0-direct.apk</code>
                       <button
                         class="copy-btn"
                         type="button"
-                        data-copy="adb connect WATCH_IP:CONNECTION_PORT&#10;adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.6.0.apk"
+                        data-copy="adb connect WATCH_IP:CONNECTION_PORT&#10;adb -s WATCH_IP:CONNECTION_PORT install -r Tick-0.7.0-direct.apk"
                       >Copy</button>
                     </div>
                   </li>
@@ -291,18 +304,17 @@ adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.6.0.apk</code>
                   <li>
                     <span class="step-title">Verify the APK checksum (optional)</span>
                     <div class="code-block">
-                      <code>echo "e6cab805574885c55d107811e99dee065a304bedde86e9370f65bfa67344787a  T3-Watch-Standalone-0.6.0.apk" | sha256sum -c -</code>
+                      <code>echo "9c90d27d2866653ff60ebbfe20503c2aabf1c0d954c931a5cd440993a6f51da0  Tick-0.7.0-direct.apk" | sha256sum -c -</code>
                       <button
                         class="copy-btn"
                         type="button"
-                        data-copy='echo "e6cab805574885c55d107811e99dee065a304bedde86e9370f65bfa67344787a  T3-Watch-Standalone-0.6.0.apk" | sha256sum -c -'
+                        data-copy='echo "9c90d27d2866653ff60ebbfe20503c2aabf1c0d954c931a5cd440993a6f51da0  Tick-0.7.0-direct.apk" | sha256sum -c -'
                       >Copy</button>
                     </div>
                   </li>
                 </ol>
                 <p class="guide-note">
-                  Upgrading from v0.1.0–0.5.0? Installing with <code>adb install -r</code> preserves your saved machine pairings — and future releases can be installed directly from T3 Watch.
-                  Disable Wireless debugging when finished.
+                  Upgrading from T3 Watch v0.3.0–0.6.0? Installing <code>Tick-0.7.0-direct.apk</code> with <code>adb install -r</code> (or via the in-app updater on v0.6.0) preserves all saved machine pairings.
                 </p>
               </div>
 
@@ -311,16 +323,16 @@ adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.6.0.apk</code>
                   <span class="guide-index">02</span>
                   <div>
                     <h3>Pair a T3 Code machine</h3>
-                    <p>Works with any watch-reachable HTTPS T3 Code host.</p>
+                    <p>Works with any watch-reachable HTTPS T3 Code desktop or CLI host.</p>
                   </div>
                 </div>
 
                 <ol class="step-list">
                   <li>
-                    <span class="step-title">Create a one-time pairing link</span>
+                    <span class="step-title">Create a one-time pairing link in T3 Code</span>
                     <p>
                       In T3 Code, open <strong>Settings &rarr; Sharing &amp; access &rarr; Create link</strong>,
-                      label it <strong>T3 Watch</strong>, and select <strong>View environment</strong>,
+                      label it <strong>Tick</strong>, and select <strong>View environment</strong>,
                       <strong>Operate tasks</strong>, and <strong>View diagnostics and usage</strong>. Or use the CLI:
                     </p>
                     <div class="code-block">
@@ -328,20 +340,20 @@ adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.6.0.apk</code>
   --scope orchestration:read \
   --scope orchestration:operate \
   --scope diagnostics:read \
-  --label 'T3 Watch'</code>
+  --label 'Tick'</code>
                       <button
                         class="copy-btn"
                         type="button"
-                        data-copy="t3 auth pairing create --scope orchestration:read --scope orchestration:operate --scope diagnostics:read --label 'T3 Watch'"
+                        data-copy="t3 auth pairing create --scope orchestration:read --scope orchestration:operate --scope diagnostics:read --label 'Tick'"
                       >Copy</button>
                     </div>
                   </li>
 
                   <li>
-                    <span class="step-title">Enter the address &amp; code on the watch</span>
+                    <span class="step-title">Enter the address &amp; code on Tick</span>
                     <p>
-                      Open <strong>T3 Watch</strong>, tap <strong>Add machine</strong>, and enter the host’s HTTPS origin
-                      and 12-character code — or paste the full pairing link directly into the address field.
+                      Open <strong>Tick</strong> on your watch, tap <strong>Add machine</strong>, and enter the host’s
+                      HTTPS origin and 12-character code — or paste the full pairing link directly into the address field.
                     </p>
                   </li>
 
@@ -354,15 +366,15 @@ adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.6.0.apk</code>
                   </li>
 
                   <li>
-                    <span class="step-title">Revoke anytime</span>
+                    <span class="step-title">Try offline Demo Mode anytime</span>
                     <p>
-                      Remove a host on the watch under <strong>Manage machine &rarr; Remove machine</strong>,
-                      or revoke the watch session from <strong>Sharing &amp; access</strong> on your T3 Code host.
+                      Not near your T3 Code host? Tap <strong>Try demo</strong> on the empty home screen to explore
+                      threads, inline approvals, and usage bars offline.
                     </p>
                   </li>
                 </ol>
                 <p class="guide-note">
-                  Use a fresh one-time link for each machine. Keep pairing codes private; sessions bind to the watch’s DPoP key.
+                  Use a fresh one-time link for each machine. Revoke access anytime under <strong>Manage machine</strong> on Tick or <strong>Sharing &amp; access</strong> in T3 Code.
                 </p>
               </div>
             </div>
@@ -375,12 +387,31 @@ adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.6.0.apk</code>
               <span class="eyebrow">Changelog</span>
               <h2 class="section-title">Release notes</h2>
               <p class="section-desc">
-                Every release is signed with the same prototype certificate so upgrades preserve saved machine pairings.
-                Starting with v0.6.0, T3 Watch can check, verify, and install future updates directly on the watch.
+                Direct builds preserve saved pairings across upgrades and support SHA-256 verified in-app updates.
+                Play Store builds ship as signed <code>.aab</code> bundles under <code>wtf.subdomain.tickwatch</code>.
               </p>
             </div>
 
             <div class="feature-grid">
+              <article class="feature-card">
+                <div class="artifact-meta">
+                  <span class="version-pill">v0.7.0</span>
+                  <span class="sep">&middot;</span>
+                  <span class="tabular">165 KB</span>
+                  <a
+                    class="artifact-link"
+                    href="https://github.com/07rjain/t3watch/releases/tag/v0.7.0"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >GitHub</a>
+                </div>
+                <h3>Tick rebrand, smoother UI &amp; Play Store flavor</h3>
+                <p>
+                  Rebranded to Tick with new watch-dial checkmark icons, directional screen transitions, spring press
+                  feedback, rotary crown scrolling, offline Demo Mode, and split <code>direct</code> APK + <code>play</code> AAB builds.
+                </p>
+              </article>
+
               <article class="feature-card">
                 <div class="artifact-meta">
                   <span class="version-pill">v0.6.0</span>
@@ -395,8 +426,8 @@ adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.6.0.apk</code>
                 </div>
                 <h3>In-app updates &amp; release notes</h3>
                 <p>
-                  Displays the installed version, checks GitHub Releases in the background, verifies SHA-256 digests over
-                  trusted HTTPS hosts, installs updates via Android <code>PackageInstaller</code>, and shows formatted release notes on the wrist.
+                  Added installed version display, background GitHub Releases check, SHA-256 verified APK downloads via
+                  Android <code>PackageInstaller</code>, and an on-wrist release notes viewer.
                 </p>
               </article>
 
@@ -414,27 +445,8 @@ adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.6.0.apk</code>
                 </div>
                 <h3>95.7% smaller &amp; multiplexed RPC</h3>
                 <p>
-                  Dropped OkHttp for a zero-dependency RFC 6455 TLS WebSocket pool, enabled R8 full-mode shrinking,
-                  fixed HTTP/1.1 Keep-Alive reuse, parallelized multi-machine refreshes, and added instant LRU thread &amp; config caches.
-                </p>
-              </article>
-
-              <article class="feature-card">
-                <div class="artifact-meta">
-                  <span class="version-pill">v0.4.0</span>
-                  <span class="sep">&middot;</span>
-                  <span class="tabular">3.11 MB</span>
-                  <a
-                    class="artifact-link"
-                    href="https://github.com/07rjain/t3watch/releases/tag/v0.4.0"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >GitHub</a>
-                </div>
-                <h3>T3 Code Android design system</h3>
-                <p>
-                  Ported T3 Code’s dark surface tokens, vector icons, status halos, user message bubbles, inline
-                  approval cards, and provider-colored remaining-quota bars to Wear OS.
+                  Replaced OkHttp with a zero-dependency RFC 6455 TLS WebSocket pool, enabled R8 full-mode shrinking,
+                  fixed HTTP/1.1 Keep-Alive reuse, parallelized multi-machine refreshes, and added instant LRU caches.
                 </p>
               </article>
             </div>
@@ -445,8 +457,8 @@ adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.6.0.apk</code>
           <div class="container">
             <div class="spec-strip">
               <div class="spec-item">
-                <span class="spec-label">Package</span>
-                <span class="spec-val mono">codes.t3.watch</span>
+                <span class="spec-label">Play Package</span>
+                <span class="spec-val mono">wtf.subdomain.tickwatch</span>
               </div>
               <div class="spec-item">
                 <span class="spec-label">Platform</span>
@@ -454,11 +466,11 @@ adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.6.0.apk</code>
               </div>
               <div class="spec-item">
                 <span class="spec-label">Stack</span>
-                <span class="spec-val">Kotlin + Android Views</span>
+                <span class="spec-val">Zero-Dep Kotlin + Views</span>
               </div>
               <div class="spec-item">
                 <span class="spec-label">Security</span>
-                <span class="spec-val">HTTPS + DPoP Keys</span>
+                <span class="spec-val">HTTPS + Keystore DPoP</span>
               </div>
             </div>
           </div>
@@ -468,15 +480,24 @@ adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.6.0.apk</code>
       <footer class="footer">
         <div class="container footer-inner">
           <div class="footer-brand">
-            <svg class="t3-mark footer-mark" viewBox="15.5309 37 94.3941 56.96" fill="currentColor" aria-hidden="true">
-              <path d="M33.4509 93V47.56H15.5309V37H64.3309V47.56H46.4109V93H33.4509ZM86.7253 93.96C82.832 93.96 78.9653 93.4533 75.1253 92.44C71.2853 91.3733 68.032 89.88 65.3653 87.96L70.4053 78.04C72.5386 79.5867 75.0186 80.8133 77.8453 81.72C80.672 82.6267 83.5253 83.08 86.4053 83.08C89.6586 83.08 92.2186 82.44 94.0853 81.16C95.952 79.88 96.8853 78.12 96.8853 75.88C96.8853 73.7467 96.0586 72.0667 94.4053 70.84C92.752 69.6133 90.0853 69 86.4053 69H80.4853V60.44L96.0853 42.76L97.5253 47.4H68.1653V37H107.365V45.4L91.8453 63.08L85.2853 59.32H89.0453C95.9253 59.32 101.125 60.8667 104.645 63.96C108.165 67.0533 109.925 71.0267 109.925 75.88C109.925 79.0267 109.099 81.9867 107.445 84.76C105.792 87.48 103.259 89.6933 99.8453 91.4C96.432 93.1067 92.0586 93.96 86.7253 93.96Z" />
+            <svg class="tick-mark" style="width:18px;height:18px" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="9.25" stroke="currentColor" stroke-width="1.75" stroke-opacity="0.34" />
+              <circle cx="12" cy="5.4" r="1.15" fill="#34d399" />
+              <path
+                d="M8.1 12.6 L10.9 15.4 L16.2 9.6"
+                stroke="currentColor"
+                stroke-width="2.35"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
             </svg>
-            <span>T3 Watch v0.6.0 &middot; Standalone Wear OS client for T3 Code</span>
+            <span>Tick <span data-release-tag>v0.7.0</span> &middot; Independent Wear OS smartwatch companion for T3 Code</span>
           </div>
           <div class="footer-links">
             <a href="https://github.com/07rjain/t3watch" target="_blank" rel="noopener noreferrer">GitHub</a>
-            <a href="https://github.com/07rjain/t3watch/releases/tag/v0.6.0" target="_blank" rel="noopener noreferrer">Release v0.6.0</a>
-            <a href="https://github.com/07rjain/t3watch/releases/download/v0.6.0/T3-Watch-Standalone-0.6.0.apk">Download APK</a>
+            <a data-release-url href="https://github.com/07rjain/t3watch/releases/tag/v0.7.0" target="_blank" rel="noopener noreferrer">Releases</a>
+            <a data-release-apk href="https://github.com/07rjain/t3watch/releases/download/v0.7.0/Tick-0.7.0-direct.apk">Download APK</a>
+            <a href="/privacy">Privacy</a>
             <a href="https://t3.codes" target="_blank" rel="noopener noreferrer">T3 Code</a>
           </div>
         </div>

@@ -156,7 +156,7 @@ internal object AppUpdater {
       connection.readTimeout = 15_000
       connection.useCaches = false
       connection.requestMethod = "GET"
-      connection.setRequestProperty("User-Agent", "T3Watch")
+      connection.setRequestProperty("User-Agent", "TickWatch")
       if (githubApi) {
         connection.setRequestProperty("Accept", "application/vnd.github+json")
       }
@@ -194,7 +194,7 @@ internal object AppUpdater {
       if (item.optBoolean("draft") || item.optBoolean("prerelease")) continue
       val tag = item.textOrNull("tag_name") ?: continue
       val version = normalizeVersion(tag)
-      val title = item.textOrNull("name") ?: "T3 Watch $version"
+      val title = item.textOrNull("name") ?: "Tick $version"
       val notes = item.optString("body").trim()
       val published = item.textOrNull("published_at")?.take(10)
 
@@ -402,7 +402,8 @@ internal object AppUpdater {
 
   const val BUILT_IN_NOTES =
     "## Highlights\n" +
-      "- **In-app updates**: Check GitHub Releases, verify SHA-256 checksums, and install updates right from your watch.\n" +
-      "- **Release notes viewer**: Inspect installed version and recent changelogs on the wrist.\n" +
-      "- **Ultra-fast 150 KB build**: Zero third-party runtime dependencies, multiplexed WebSocket RPC, HTTP keep-alive, and parallel refresh."
+      "- **Rebranded to Tick**: New watch-dial checkmark icon and identity for T3 Code on Wear OS.\n" +
+      "- **Smoother feel**: Hardware-accelerated screen transitions, press spring feedback, rotary crown scrolling, and round-screen safe padding.\n" +
+      "- **Offline Demo mode**: Explore threads, approvals, and usage without pairing a server first.\n" +
+      "- **Google Play ready**: Dedicated Play Store flavor without self-update permissions alongside Direct sideload builds."
 }

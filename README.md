@@ -1,83 +1,68 @@
-# T3 Watch
+# Tick — Wear OS Smartwatch Companion for T3 Code
 
-Standalone Wear OS 3+ client for [T3 Code](https://github.com/pingdotgg/t3code). Pair multiple T3 Code machines over HTTPS with DPoP proof-of-possession auth, triage threads from your wrist, approve tool calls once, reply or queue messages, start new threads, and check live provider limits.
+**Tick** (formerly T3 Watch) is an independent, open-source Wear OS 3+ smartwatch app built to pair directly with your [T3 Code](https://github.com/pingdotgg/t3code) desktop or CLI machines over HTTPS with hardware-backed DPoP keys. Triage coding agent threads from your wrist, approve tool calls once, reply or queue follow-ups, launch new threads, and check live provider limits.
 
-## Download (`v0.6.0`)
+Website: **[https://tickwatch.subdomain.wtf](https://tickwatch.subdomain.wtf)** · Privacy policy: **[/privacy](https://tickwatch.subdomain.wtf/privacy)**
 
-- **APK**: [T3-Watch-Standalone-0.6.0.apk](https://github.com/07rjain/t3watch/releases/download/v0.6.0/T3-Watch-Standalone-0.6.0.apk) (156,743 bytes / 153 KB · Wear OS 3+ / API 30+ · zero third-party runtime dependencies)
-- **SHA-256**: `e6cab805574885c55d107811e99dee065a304bedde86e9370f65bfa67344787a`
+## Download (`v0.7.0`)
 
-Verify the download before installing:
+- **Direct APK** (sideload / upgrades `0.3.0`–`0.6.0` in place): [Tick-0.7.0-direct.apk](https://github.com/07rjain/t3watch/releases/download/v0.7.0/Tick-0.7.0-direct.apk) (`169,031 bytes` / `165 KB` · Wear OS 3+ / API 30+ · zero third-party runtime dependencies)
+- **SHA-256**: `9c90d27d2866653ff60ebbfe20503c2aabf1c0d954c931a5cd440993a6f51da0`
+- **Google Play AAB** (`wtf.subdomain.tickwatch`, no `REQUEST_INSTALL_PACKAGES`): [Tick-0.7.0-play-unsigned.aab](https://github.com/07rjain/t3watch/releases/download/v0.7.0/Tick-0.7.0-play-unsigned.aab) (`163,246 bytes` / `159 KB`)
+
+Verify the Direct APK before installing:
 
 ```sh
-echo "e6cab805574885c55d107811e99dee065a304bedde86e9370f65bfa67344787a  T3-Watch-Standalone-0.6.0.apk" | sha256sum -c -
+echo "9c90d27d2866653ff60ebbfe20503c2aabf1c0d954c931a5cd440993a6f51da0  Tick-0.7.0-direct.apk" | sha256sum -c -
 ```
 
 ## Features
 
-- **Multi-machine pairing**: Connect multiple T3 Code environments using HTTPS pairing links or 12-character one-time codes with per-machine DPoP keys.
-- **Attention-first thread triage**: Threads are grouped into **Needs attention**, **Working**, and **Recent** with T3 Code's dark design system and status indicators.
-- **Conversation history**: Read recent messages with user message bubbles, proposed plan cards, attachment names, and **Earlier messages** pagination.
-- **One-time approvals & actions**: Approve once or decline supported tool requests inline, send or queue replies behind active turns, stop running turns, and mark threads done or reopen them.
-- **Start work from the watch**: Create new threads by picking a project and model, or create a new T3-managed Git project folder.
-- **Usage & provider limits**: View remaining-quota bars colored by provider and optional daily token and estimated spend totals.
-- **In-app updates & release notes**: Check GitHub Releases from the watch, read release notes on the wrist, verify SHA-256 checksums automatically, and upgrade in place via `PackageInstaller`.
+- **Direct T3 Code pairing**: Connect multiple T3 Code environments using one-time HTTPS pairing links or 12-character codes bound to per-machine Android Keystore DPoP keys.
+- **Attention-first thread triage**: Threads sort into **Needs attention**, **Working**, and **Recent** with live status indicators.
+- **Inline approvals & actions**: Read conversations, approve once or decline supported tool calls, queue replies behind active runs, stop running turns, and settle or reopen threads.
+- **Start work from your wrist**: Launch new approval-required threads by picking project, provider, and model, or initialize a new T3 Git project folder.
+- **Usage & remaining-quota bars**: View provider-colored quota windows and optional daily token/spend totals.
+- **Smooth native Wear OS UX**: Hardware-accelerated directional transitions, press spring feedback, rotary crown scrolling, round-screen safe padding, offline **Demo Mode**, and release notes viewer.
 
-## Install on Wear OS
+## Install on Wear OS (Direct Sideload)
 
-1. On your watch, enable **Developer options** and **Wireless debugging** while connected to the same Wi-Fi network as your computer.
-2. Open **Wireless debugging → Pair new device** on the watch, then pair with [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools):
+```sh
+adb pair WATCH_IP:PAIRING_PORT
+adb connect WATCH_IP:CONNECTION_PORT
+adb -s WATCH_IP:CONNECTION_PORT install -r Tick-0.7.0-direct.apk
+```
 
-   ```sh
-   adb pair WATCH_IP:PAIRING_PORT
-   ```
-
-3. Return to the **Wireless debugging** screen for the connection port (different from the pairing port) and install the APK:
-
-   ```sh
-   adb connect WATCH_IP:CONNECTION_PORT
-   adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.6.0.apk
-   ```
-
-4. Launch **T3 Watch** on your watch and disable Wireless debugging when finished. Upgrading with `adb install -r` keeps existing machine pairings.
+Upgrading from T3 Watch `0.3.0`–`0.6.0` with `adb install -r` (or via `0.6.0`'s in-app updater) preserves all saved machine pairings.
 
 ## Pair a T3 Code Machine
 
-1. On your T3 Code host, open **Settings → Sharing & access → Create link** (label: **T3 Watch**) and grant **View environment**, plus **Operate tasks** for replies/approvals and **View diagnostics and usage** for daily usage totals. Or create a link from the CLI:
+1. In T3 Code, open **Settings → Sharing & access → Create link** (label: **Tick**) or run:
 
    ```sh
    t3 auth pairing create \
      --scope orchestration:read \
      --scope orchestration:operate \
      --scope diagnostics:read \
-     --label 'T3 Watch'
+     --label 'Tick'
    ```
 
-2. Ensure the host's HTTPS address is reachable from the watch with a certificate the watch trusts.
-3. On T3 Watch, tap **Add machine**, enter the HTTPS address and 12-character code (or paste the full pairing link into the address field), confirm permissions, and tap **Pair**.
+2. On **Tick**, tap **Add machine**, paste the pairing link or enter the HTTPS host and 12-character code, confirm scopes, and tap **Pair**.
+3. Want to preview offline first? Tap **Try demo** on the home screen.
 
-## Repository Layout
+## Google Play Store Distribution
 
-- `apps/watch/` — Pure Kotlin + Android Views Wear OS application (`codes.t3.watch`, `minSdk 30`, `targetSdk 35`, `compileSdk 36`).
-- `web/` — Standalone landing page built with Vite + TypeScript.
+See [docs/PLAY_STORE_RELEASE.md](docs/PLAY_STORE_RELEASE.md) and [.github/workflows/release.yml](.github/workflows/release.yml) for the `play` (`wtf.subdomain.tickwatch`) vs `direct` (`codes.t3.watch`) flavor split, first-time Play Console checklist, and automated tag-triggered GitHub → Google Play releases.
 
 ## Build From Source
 
-### Wear OS App (`apps/watch`)
-
-Requires Android SDK 36, JDK 17+, and Gradle 8.13:
-
 ```sh
 cd apps/watch
-gradle testDebugUnitTest assembleDebug
+gradle testDirectDebugUnitTest testPlayDebugUnitTest assembleDirectRelease bundlePlayRelease
 ```
-
-Set `T3_WATCH_KEYSTORE` to sign updates with a custom keystore.
-
-### Landing Page (`web`)
 
 ```sh
 cd web
 npm install
-npm run dev
+npm run build
 ```

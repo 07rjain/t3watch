@@ -203,7 +203,7 @@ internal class WatchApi(
       if (operate) scope.append(' ').append(OPERATE_SCOPE)
       if (usage) scope.append(' ').append(USAGE_SCOPE)
       bodyBuilder.append("&scope=").append(urlEncode(scope.toString()))
-      bodyBuilder.append("&client_label=").append(urlEncode("T3 Watch"))
+      bodyBuilder.append("&client_label=").append(urlEncode("Tick"))
     }
     val body = bodyBuilder.toString().toByteArray(Charsets.UTF_8)
     val result = try {
@@ -345,5 +345,5 @@ internal fun displayIssue(error: Throwable): WatchIssue = when (error) {
   is SSLException -> WatchIssue("The watch couldn’t verify the machine’s HTTPS connection.")
   is JSONException -> WatchIssue("This address didn’t return a compatible T3 Code response.")
   is IOException -> WatchIssue("Can’t reach this machine. Check the watch’s network.")
-  else -> WatchIssue("T3 Watch couldn’t complete the request.")
+  else -> WatchIssue("Tick couldn’t complete the request.")
 }

@@ -1,7 +1,7 @@
-# T3 Watch standalone prototype
+# Tick (Wear OS Companion for T3 Code)
 
-T3 Watch 0.6.0 runs on Wear OS 3 or later. Install the APK directly on
-the watch. It pairs with each T3 Code machine and puts threads that need your
+Tick 0.7.0 runs on Wear OS 3 or later. Install the Direct APK on
+the watch (or build the `play` `.aab` flavor for Google Play under `wtf.subdomain.tickwatch`). It pairs with each T3 Code machine and puts threads that need your
 attention first. Tap a thread to read the latest messages, then choose **Earlier
 messages** to page back. Attachment names appear with their messages. Open the
 phone or desktop app to read attachments or unusually long messages.
@@ -33,7 +33,7 @@ make the totals incomplete.
 
    ```sh
    adb connect WATCH_IP:CONNECTION_PORT
-   adb -s WATCH_IP:CONNECTION_PORT install -r T3-Watch-Standalone-0.6.0.apk
+   adb -s WATCH_IP:CONNECTION_PORT install -r Tick-0.7.0-direct.apk
    ```
 
 4. Open **T3 Watch** from the watch's app list. Turn off Wireless debugging when
@@ -81,7 +81,5 @@ verification used a direct HTTPS route.
 ## Build from source
 
 Use Android SDK 36, JDK 17 or later, and Gradle 8.13. From this directory, run
-`gradle testDebugUnitTest assembleDebug`. The APK is
-`build/outputs/apk/debug/T3Watch-debug.apk`. Gradle uses the local debug key by
-default. Set `T3_WATCH_KEYSTORE` to a different Android debug keystore to build
-an update signed with that key.
+`gradle testDirectDebugUnitTest testPlayDebugUnitTest assembleDirectRelease bundlePlayRelease`.
+Set `T3_WATCH_KEYSTORE` for debug signing or `UPLOAD_KEYSTORE_PATH` / `UPLOAD_KEYSTORE_PASS` / `UPLOAD_KEY_ALIAS` / `UPLOAD_KEY_PASS` for release signing.

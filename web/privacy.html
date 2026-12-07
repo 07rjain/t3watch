@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0a0a0a" />
+    <title>Privacy Policy — Tick (Wear OS Companion for T3 Code)</title>
+    <meta
+      name="description"
+      content="Privacy policy for Tick, the standalone Wear OS smartwatch companion for T3 Code."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      :root { color-scheme: dark; }
+      body {
+        margin: 0;
+        background: #0a0a0a;
+        color: #f5f5f5;
+        font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        line-height: 1.65;
+      }
+      .wrap {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 48px 24px 80px;
+      }
+      a { color: #4b7cf3; text-decoration: none; }
+      a:hover { text-decoration: underline; }
+      .back { display: inline-block; margin-bottom: 24px; font-size: 14px; color: #8b8b8b; }
+      h1 { margin: 0 0 8px; font-size: 32px; letter-spacing: -0.02em; }
+      .meta { margin: 0 0 32px; color: #838383; font-size: 14px; }
+      h2 { margin: 32px 0 10px; font-size: 18px; }
+      p, li { color: #d4d4d8; font-size: 15px; }
+      ul { padding-left: 20px; }
+      .card {
+        background: #111111;
+        border: 1px solid #1e1e1e;
+        border-radius: 14px;
+        padding: 18px 20px;
+        margin: 24px 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <a class="back" href="/">&larr; Back to Tick</a>
+      <h1>Privacy Policy</h1>
+      <p class="meta">Effective December 7, 2026 &middot; Tick for Wear OS (<code>wtf.subdomain.tickwatch</code> / <code>codes.t3.watch</code>)</p>
+
+      <div class="card">
+        <strong>Summary:</strong> Tick collects <strong>zero</strong> personal data, uses <strong>zero</strong> analytics or advertising SDKs, and runs no intermediary backend servers. Your watch connects directly to the T3 Code machines you explicitly pair.
+      </div>
+
+      <h2>1. Data We Collect</h2>
+      <p>
+        We do not collect, transmit, store, sell, or share any personal information, usage telemetry, crash logs, location data, or device identifiers.
+      </p>
+
+      <h2>2. On-Device Storage &amp; Security</h2>
+      <ul>
+        <li>Paired T3 Code server URLs and OAuth/DPoP access tokens are encrypted on your watch using Android Keystore (AES-256-GCM) and P-256 hardware-backed ECDSA signing keys.</li>
+        <li>Removing a machine inside <strong>Manage machine &rarr; Remove machine</strong> immediately deletes its encrypted session and DPoP key from the watch.</li>
+        <li>Tick sets <code>android:allowBackup="false"</code> so your machine credentials are never uploaded to cloud backups.</li>
+      </ul>
+
+      <h2>3. Network Connections</h2>
+      <ul>
+        <li><strong>Your T3 Code machines:</strong> Tick communicates exclusively over HTTPS / WSS with the T3 Code host addresses you explicitly enter or pair.</li>
+        <li><strong>GitHub Releases (optional):</strong> When checking for release notes or updates, Tick performs a read-only anonymous HTTPS GET request to the public GitHub Releases API (<code>api.github.com/repos/07rjain/t3watch/releases</code>) with no user or device identifiers.</li>
+      </ul>
+
+      <h2>4. Third-Party Services &amp; Affiliation</h2>
+      <p>
+        Tick is an independent, open-source Wear OS companion app designed to pair with T3 Code environments. Source code is publicly auditable at
+        <a href="https://github.com/07rjain/t3watch" target="_blank" rel="noopener noreferrer">github.com/07rjain/t3watch</a>.
+      </p>
+
+      <h2>5. Contact</h2>
+      <p>
+        Questions or privacy requests can be opened at
+        <a href="https://github.com/07rjain/t3watch/issues" target="_blank" rel="noopener noreferrer">github.com/07rjain/t3watch/issues</a>.
+      </p>
+    </main>
+  </body>
+</html>

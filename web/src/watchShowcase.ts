@@ -43,7 +43,7 @@ const ICON_REFRESH = `<svg width="13" height="13" viewBox="0 0 24 24" fill="curr
 const ICON_NEW_THREAD = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7,6 L6,6 C4.3431,6 3,7.3431 3,9 L3,18 C3,19.6569 4.3431,21 6,21 L15,21 C16.6569,21 18,19.6569 18,18 L18,17 C18,16.4477 17.5523,16 17,16 C16.4477,16 16,16.4477 16,17 L16,18 C16,18.5523 15.5523,19 15,19 L6,19 C5.4477,19 5,18.5523 5,18 L5,9 C5,8.4477 5.4477,8 6,8 L7,8 C7.5523,8 8,7.5523 8,7 C8,6.4477 7.5523,6 7,6 Z M21.0921,5.8779 L21.092,5.8778 L20.3849,6.5849 L21.092,7.292 C22.3027,6.0814 22.3027,4.1186 21.092,2.908 C19.8814,1.6973 17.9186,1.6973 16.708,2.908 L8.2942,11.2916 C8.1059,11.4793 8,11.7342 8,12 L8,15 C8,15.5523 8.4477,16 9,16 L12,16 C12.2658,16 12.5207,15.8942 12.7084,15.7058 L21.0934,7.2908 C21.4832,6.8996 21.4821,6.2665 21.0908,5.8766 C20.6996,5.4868 20.0665,5.4879 19.6766,5.8792 L11.2916,14.2942 L12,14 L9,14 L10,15 L10,12 L9.7058,12.7084 L18.1209,4.3235 C18.5518,3.8926 19.2482,3.8926 19.6778,4.3222 C20.1074,4.7518 20.1074,5.4482 19.6778,5.8778 C19.2873,6.2683 19.2873,6.9015 19.6778,7.292 L19.6779,7.2921 C20.0684,7.6826 20.7016,7.6826 21.0921,7.2921 C21.4826,6.9016 21.4826,6.2684 21.0921,5.8779 Z"/></svg>`;
 const ICON_USAGE = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M4,20V10H8V20ZM10,20V4H14V20ZM16,20V7H20V20Z"/></svg>`;
 const ICON_CHATS = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20,2H4C2.9,2 2,2.9 2,4V22L6,18H20C21.1,18 22,17.1 22,16V4C22,2.9 21.1,2 20,2ZM20,16H5.17L4,17.17V4H20V16ZM6,6H18V8H6V6ZM6,10H16V12H6V10Z"/></svg>`;
-const ICON_MARK = `<svg class="w-brand-mark" viewBox="15.5309 37 94.3941 56.96" fill="currentColor" aria-hidden="true"><path d="M33.4509 93V47.56H15.5309V37H64.3309V47.56H46.4109V93H33.4509ZM86.7253 93.96C82.832 93.96 78.9653 93.4533 75.1253 92.44C71.2853 91.3733 68.032 89.88 65.3653 87.96L70.4053 78.04C72.5386 79.5867 75.0186 80.8133 77.8453 81.72C80.672 82.6267 83.5253 83.08 86.4053 83.08C89.6586 83.08 92.2186 82.44 94.0853 81.16C95.952 79.88 96.8853 78.12 96.8853 75.88C96.8853 73.7467 96.0586 72.0667 94.4053 70.84C92.752 69.6133 90.0853 69 86.4053 69H80.4853V60.44L96.0853 42.76L97.5253 47.4H68.1653V37H107.365V45.4L91.8453 63.08L85.2853 59.32H89.0453C95.9253 59.32 101.125 60.8667 104.645 63.96C108.165 67.0533 109.925 71.0267 109.925 75.88C109.925 79.0267 109.099 81.9867 107.445 84.76C105.792 87.48 103.259 89.6933 99.8453 91.4C96.432 93.1067 92.0586 93.96 86.7253 93.96Z"/></svg>`;
+const ICON_TICK = `<svg class="w-brand-mark" style="width:18px;height:18px" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9.25" stroke="currentColor" stroke-width="1.75" stroke-opacity="0.34"/><circle cx="12" cy="5.4" r="1.15" fill="#34d399"/><path d="M8.1 12.6 L10.9 15.4 L16.2 9.6" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 function dotHtml(color: string, halo = true): string {
   const shadow = halo ? `box-shadow: 0 0 0 3px ${color}33;` : "";
@@ -61,10 +61,11 @@ export function mountWatchShowcase(
   let refreshedLabel = "Updated 10:42 AM";
 
   const renderMachines = (): string => `
-    <div class="w-stack">
+    <div class="w-stack w-enter">
       <div class="w-brand">
-        ${ICON_MARK}
-        <span class="w-brand-badge">WATCH</span>
+        ${ICON_TICK}
+        <span style="font-weight:700;font-size:13px;letter-spacing:-0.01em">Tick</span>
+        <span class="w-brand-badge">FOR T3</span>
       </div>
 
       <div class="w-section"><span>Environments</span></div>
@@ -95,7 +96,7 @@ export function mountWatchShowcase(
   `;
 
   const renderThreads = (): string => `
-    <div class="w-stack">
+    <div class="w-stack w-enter">
       <div class="w-back-wrap">
         <button class="w-back-pill" type="button" data-goto="machines">
           ${ICON_BACK}
@@ -134,7 +135,7 @@ export function mountWatchShowcase(
               <span>Approval</span>
             </span>
             <span class="w-row-title">Fix DPoP retry race on reconnect</span>
-            <span class="w-row-sub">t3watch</span>
+            <span class="w-row-sub">tick</span>
           </span>
           ${ICON_CHEVRON}
         </button>
@@ -148,7 +149,7 @@ export function mountWatchShowcase(
               <span class="w-dot-sm" style="background:#38bdf8;box-shadow:0 0 0 3px #38bdf833"></span>
               <span>Running</span>
             </span>
-            <span class="w-row-title">Port dark surface tokens to Wear OS</span>
+            <span class="w-row-title">Add rotary crown smooth scrolling</span>
             <span class="w-row-sub">t3code</span>
           </span>
           ${ICON_CHEVRON}
@@ -164,7 +165,7 @@ export function mountWatchShowcase(
               <span>Done</span>
             </span>
             <span class="w-row-title">Add provider remaining-quota bars</span>
-            <span class="w-row-sub">t3watch</span>
+            <span class="w-row-sub">tick</span>
           </span>
           ${ICON_CHEVRON}
         </button>
@@ -194,7 +195,7 @@ export function mountWatchShowcase(
     return `
       <div class="w-card">
         <div class="w-eyebrow-warn">APPROVAL NEEDED</div>
-        <div class="w-approval-text">Run gradle testDebugUnitTest in apps/watch</div>
+        <div class="w-approval-text">Run gradle testDirectDebugUnitTest in apps/watch</div>
         <button class="w-pill w-pill-primary" type="button" data-approval="approved">Approve once</button>
         <button class="w-pill w-pill-danger" type="button" data-approval="declined">Decline</button>
       </div>
@@ -202,7 +203,7 @@ export function mountWatchShowcase(
   };
 
   const renderDetail = (): string => `
-    <div class="w-stack">
+    <div class="w-stack w-enter">
       <div class="w-back-wrap">
         <button class="w-back-pill" type="button" data-goto="threads">
           ${ICON_BACK}
@@ -248,7 +249,7 @@ export function mountWatchShowcase(
   `;
 
   const renderUsage = (): string => `
-    <div class="w-stack">
+    <div class="w-stack w-enter">
       <div class="w-back-wrap">
         <button class="w-back-pill" type="button" data-goto="threads">
           ${ICON_BACK}
@@ -276,7 +277,7 @@ export function mountWatchShowcase(
           <div class="w-usage-track">
             <div class="w-usage-fill" style="width:72%;background:#d97757"></div>
           </div>
-          <div class="w-usage-reset">Resets Dec 5, 14:30</div>
+          <div class="w-usage-reset">Resets Dec 7, 14:30</div>
         </div>
 
         <div class="w-divider"></div>
@@ -289,7 +290,7 @@ export function mountWatchShowcase(
           <div class="w-usage-track">
             <div class="w-usage-fill" style="width:88%;background:#e6e6e6"></div>
           </div>
-          <div class="w-usage-reset">Resets Dec 5, 15:00</div>
+          <div class="w-usage-reset">Resets Dec 7, 15:00</div>
         </div>
 
         <div class="w-divider"></div>
@@ -302,7 +303,7 @@ export function mountWatchShowcase(
           <div class="w-usage-track">
             <div class="w-usage-fill" style="width:24%;background:#f59e0b"></div>
           </div>
-          <div class="w-usage-reset">Resets Dec 9, 09:00</div>
+          <div class="w-usage-reset">Resets Dec 11, 09:00</div>
         </div>
       </div>
 

@@ -11,8 +11,31 @@ android {
     applicationId 'codes.t3.watch'
     minSdk 30
     targetSdk 35
-    versionCode 6
-    versionName '0.6.0'
+    versionCode 7
+    versionName '0.7.0'
+  }
+
+  flavorDimensions += 'distribution'
+  productFlavors {
+    direct {
+      dimension 'distribution'
+      applicationId 'codes.t3.watch'
+    }
+    play {
+      dimension 'distribution'
+      applicationId 'wtf.subdomain.tickwatch'
+    }
+  }
+
+  signingConfigs {
+    if (System.getenv('UPLOAD_KEYSTORE_PATH')) {
+      release {
+        storeFile file(System.getenv('UPLOAD_KEYSTORE_PATH'))
+        storePassword System.getenv('UPLOAD_KEYSTORE_PASS')
+        keyAlias System.getenv('UPLOAD_KEY_ALIAS')
+        keyPassword System.getenv('UPLOAD_KEY_PASS') ?: System.getenv('UPLOAD_KEYSTORE_PASS')
+      }
+    }
   }
 
   buildTypes {
@@ -20,6 +43,9 @@ android {
       minifyEnabled true
       shrinkResources true
       proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+      if (System.getenv('UPLOAD_KEYSTORE_PATH')) {
+        signingConfig signingConfigs.release
+      }
     }
   }
 

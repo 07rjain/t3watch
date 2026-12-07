@@ -1,5 +1,7 @@
 package codes.t3.watch
 
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.ActivityNotFoundException
@@ -27,8 +29,12 @@ import android.text.InputFilter
 import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.view.inputmethod.InputMethodManager
 import android.widget.CheckBox
 import android.widget.EditText
@@ -69,6 +75,10 @@ class WatchActivity : Activity() {
 
   private var releases: List<ReleaseInfo>? = null
   private var lastUpdateCheckMs = 0L
+  private var demo: DemoEnvironment? = null
+
+  private val transitionInterpolator = DecelerateInterpolator(1.6f)
+  private val pressReleaseInterpolator = OvershootInterpolator(1.2f)
 
   private val installedInfo by lazy {
     runCatching {
@@ -80,7 +90,7 @@ class WatchActivity : Activity() {
       }
     }.getOrNull()
   }
-  private val installedVersion: String by lazy { installedInfo?.versionName ?: "0.6.0" }
+  private val installedVersion: String by lazy { installedInfo?.versionName ?: "0.7.0" }
   private val installedBuild: Long by lazy { installedInfo?.longVersionCode ?: 0L }
 
   private val installReceiver = object : BroadcastReceiver() {
@@ -133,7 +143,6 @@ class WatchActivity : Activity() {
   private val rippleTint = ColorStateList.valueOf(T3Theme.RIPPLE)
   private val chevronTint = ColorStateList.valueOf(T3Theme.CHEVRON)
   private val mutedTint = ColorStateList.valueOf(T3Theme.FOREGROUND_MUTED)
-  private val fgTint = ColorStateList.valueOf(T3Theme.FOREGROUND)
   private val checkBoxTint = ColorStateList(
     arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
     intArrayOf(T3Theme.PRIMARY, T3Theme.FOREGROUND_TERTIARY),
@@ -155,32 +164,49 @@ class WatchActivity : Activity() {
       orientation = LinearLayout.VERTICAL
       val round = resources.configuration.isScreenRound
       val side = if (round) (resources.displayMetrics.widthPixels * 0.11f).toInt() else dp(12)
-      setPadding(side, dp(if (round) 22 else 10), side, dp(if (round) 32 else 14))
+      setPadding(side, dp(if (round) 28 else 12), side, dp(if (round) 46 else 18))
     }
     scroll = ScrollView(this).apply {
       isFillViewport = true
+      isFocusable = true
+      isFocusableInTouchMode = true
       setBackgroundColor(T3Theme.SCREEN)
       setOnApplyWindowInsetsListener { view, insets ->
         val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
         insets
       }
+      setOnGenericMotionListener { view, event ->
+        if (event.action == MotionEvent.ACTION_SCROLL &&
+          event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)
+        ) {
+          val delta = (-event.getAxisValue(MotionEvent.AXIS_SCROLL) * dp(48)).toInt()
+          (view as ScrollView).smoothScrollBy(0, delta)
+          true
+        } else {
+          false
+        }
+      }
       addView(content)
     }
     setContentView(scroll)
-    File(cacheDir, UPDATE_APK_NAME).delete()
-    val installFilter = IntentFilter(ACTION_INSTALL_RESULT)
-    if (Build.VERSION.SDK_INT >= 33) {
-      registerReceiver(installReceiver, installFilter, Context.RECEIVER_NOT_EXPORTED)
-    } else {
-      @Suppress("UnspecifiedRegisterReceiverFlag")
-      registerReceiver(installReceiver, installFilter)
+    scroll.requestFocus()
+    if (DistributionConfig.SUPPORTS_SELF_UPDATE) {
+      File(cacheDir, UPDATE_APK_NAME).delete()
+      val installFilter = IntentFilter(ACTION_INSTALL_RESULT)
+      if (Build.VERSION.SDK_INT >= 33) {
+        registerReceiver(installReceiver, installFilter, Context.RECEIVER_NOT_EXPORTED)
+      } else {
+        @Suppress("UnspecifiedRegisterReceiverFlag")
+        registerReceiver(installReceiver, installFilter)
+      }
     }
     render()
   }
 
   override fun onStart() {
     super.onStart()
+    scroll.requestFocus()
     when (val current = screen) {
       Screen.Machines -> {
         refresh()
@@ -202,7 +228,9 @@ class WatchActivity : Activity() {
   }
 
   override fun onDestroy() {
-    runCatching { unregisterReceiver(installReceiver) }
+    if (DistributionConfig.SUPPORTS_SELF_UPDATE) {
+      runCatching { unregisterReceiver(installReceiver) }
+    }
     super.onDestroy()
   }
 
@@ -212,58 +240,92 @@ class WatchActivity : Activity() {
     if (mutating) return
     when (val current = screen) {
       Screen.Machines -> super.onBackPressed()
-      is Screen.Manage -> show(Screen.Threads(current.machine.origin))
+      is Screen.Manage -> show(Screen.Threads(current.machine.origin), back = true)
       is Screen.OpenThread -> backToThreads(current.origin)
-      is Screen.Actions -> show(current.target)
-      is Screen.Reply -> show(Screen.Actions(current.target))
-      is Screen.ConfirmAction -> show(Screen.Actions(current.target))
-      is Screen.Usage -> show(Screen.Threads(current.origin))
-      is Screen.Folder -> show(Screen.Threads(current.origin))
-      is Screen.NewThread -> show(Screen.Threads(current.origin))
-      else -> show(Screen.Machines)
+      is Screen.Actions -> show(current.target, back = true)
+      is Screen.Reply -> show(Screen.Actions(current.target), back = true)
+      is Screen.ConfirmAction -> show(Screen.Actions(current.target), back = true)
+      is Screen.Usage -> show(Screen.Threads(current.origin), back = true)
+      is Screen.Folder -> show(Screen.Threads(current.origin), back = true)
+      is Screen.NewThread -> show(Screen.Threads(current.origin), back = true)
+      else -> show(Screen.Machines, back = true)
     }
   }
 
   private fun apiFor(origin: String, createKey: Boolean = false) =
     WatchApi(key = { store.proofKey(origin, create = createKey) })
 
-  private fun refresh(origin: String? = null) = readWork("Refreshing…") { gen ->
-    val saved = store.read()
-    val targets = if (origin == null) saved else saved.filter { it.first.origin == origin }
-    onUi {
-      val validOrigins = HashSet<String>(saved.size * 2)
-      for ((machine, _) in saved) validOrigins.add(machine.origin)
-      var changed = machines.keys.retainAll(validOrigins)
-      for ((machine, session) in saved) {
-        if (!machines.containsKey(machine.origin)) {
-          machines[machine.origin] = MachineView(
-            machine,
-            canOperate = session?.access?.canOperate == true,
-            canReadUsage = session?.access?.canReadUsage == true,
-          )
-          changed = true
-        }
-      }
-      if (changed && gen == screenGen) render()
+  private fun startDemo() {
+    val active = demo ?: DemoEnvironment().also { demo = it }
+    machines[active.origin] = MachineView(
+      active.machine,
+      active.snapshot(),
+      Date(),
+      canOperate = true,
+      canReadUsage = true,
+    )
+    show(Screen.Threads(active.origin))
+  }
+
+  private fun exitDemo() {
+    demo = null
+    machines.remove(DemoEnvironment.DEMO_ORIGIN)
+    detailCache.keys.removeAll { it.startsWith("${DemoEnvironment.DEMO_ORIGIN}|") }
+    show(Screen.Machines, back = true)
+  }
+
+  private fun refresh(origin: String? = null) {
+    val activeDemo = demo
+    if (origin == DemoEnvironment.DEMO_ORIGIN && activeDemo != null) {
+      machines[activeDemo.origin] = MachineView(
+        activeDemo.machine,
+        activeDemo.snapshot(),
+        Date(),
+        canOperate = true,
+        canReadUsage = true,
+      )
+      render()
+      return
     }
-    if (targets.size <= 1) {
-      for ((machine, session) in targets) {
-        val result = load(machine, session)
-        onUi { applyRefresh(result) }
-      }
-    } else {
-      val latch = CountDownLatch(targets.size)
-      for ((machine, session) in targets) {
-        worker.execute {
-          try {
-            val result = load(machine, session)
-            onUi { applyRefresh(result) }
-          } finally {
-            latch.countDown()
+    readWork("Refreshing…") { gen ->
+      val saved = store.read()
+      val targets = if (origin == null) saved else saved.filter { it.first.origin == origin }
+      onUi {
+        val validOrigins = HashSet<String>(saved.size * 2 + 1)
+        for ((machine, _) in saved) validOrigins.add(machine.origin)
+        if (demo != null) validOrigins.add(DemoEnvironment.DEMO_ORIGIN)
+        var changed = machines.keys.retainAll(validOrigins)
+        for ((machine, session) in saved) {
+          if (!machines.containsKey(machine.origin)) {
+            machines[machine.origin] = MachineView(
+              machine,
+              canOperate = session?.access?.canOperate == true,
+              canReadUsage = session?.access?.canReadUsage == true,
+            )
+            changed = true
           }
         }
+        if (changed && gen == screenGen) render()
       }
-      latch.await()
+      if (targets.size <= 1) {
+        for ((machine, session) in targets) {
+          val result = load(machine, session)
+          onUi { applyRefresh(result) }
+        }
+      } else {
+        val latch = CountDownLatch(targets.size)
+        for ((machine, session) in targets) {
+          worker.execute {
+            try {
+              val result = load(machine, session)
+              onUi { applyRefresh(result) }
+            } finally {
+              latch.countDown()
+            }
+          }
+        }
+        latch.await()
+      }
     }
   }
 
@@ -316,13 +378,19 @@ class WatchActivity : Activity() {
     }
   }
 
-  private fun forget(machine: Machine) = mutateWork("Removing…") {
-    store.forget(machine.origin)
-    onUi {
-      configCache.remove(machine.origin)
-      machines.remove(machine.origin)
-      detailCache.keys.removeAll { it.startsWith("${machine.origin}|") }
-      show(Screen.Machines)
+  private fun forget(machine: Machine) {
+    if (machine.origin == DemoEnvironment.DEMO_ORIGIN) {
+      exitDemo()
+      return
+    }
+    mutateWork("Removing…") {
+      store.forget(machine.origin)
+      onUi {
+        configCache.remove(machine.origin)
+        machines.remove(machine.origin)
+        detailCache.keys.removeAll { it.startsWith("${machine.origin}|") }
+        show(Screen.Machines, back = true)
+      }
     }
   }
 
@@ -380,6 +448,13 @@ class WatchActivity : Activity() {
     store.session(origin) ?: throw WatchIssue("Pair this machine again.", needsPairing = true)
 
   private fun openThread(target: Screen.OpenThread, resetPage: Boolean = true) {
+    val activeDemo = demo
+    if (target.origin == DemoEnvironment.DEMO_ORIGIN && activeDemo != null) {
+      target.detail = activeDemo.detail(target.thread.id)
+      if (resetPage) target.page = null
+      if (screen === target) render()
+      return
+    }
     val cacheKey = "${target.origin}|${target.thread.id}"
     if (target.detail == null) {
       detailCache[cacheKey]?.let { cached ->
@@ -402,6 +477,14 @@ class WatchActivity : Activity() {
   }
 
   private fun readUsage(target: Screen.Usage, forceRefresh: Boolean = false) {
+    val activeDemo = demo
+    if (target.origin == DemoEnvironment.DEMO_ORIGIN && activeDemo != null) {
+      target.windows = activeDemo.usageWindows
+      target.totals = activeDemo.usageTotals
+      target.canReadUsage = true
+      if (screen === target) render()
+      return
+    }
     if (!forceRefresh) {
       configCache[target.origin]?.takeIf { !it.isExpired() }?.let { cached ->
         target.windows = cached.windows
@@ -430,6 +513,12 @@ class WatchActivity : Activity() {
   }
 
   private fun readProviders(target: Screen.NewThread, forceRefresh: Boolean = false) {
+    val activeDemo = demo
+    if (target.origin == DemoEnvironment.DEMO_ORIGIN && activeDemo != null) {
+      target.providers = activeDemo.providers
+      if (screen === target) render()
+      return
+    }
     if (!forceRefresh) {
       configCache[target.origin]?.takeIf { !it.isExpired() }?.let { cached ->
         target.providers = cached.providers
@@ -455,6 +544,15 @@ class WatchActivity : Activity() {
 
   private fun launch(target: Screen.NewThread, provider: ProviderChoice, model: String) {
     val project = target.project ?: return
+    val activeDemo = demo
+    if (target.origin == DemoEnvironment.DEMO_ORIGIN && activeDemo != null) {
+      val thread = Screen.OpenThread(
+        target.origin,
+        ThreadRow("demo-1", target.draft.take(60), project.title, ThreadStatus.Running),
+      ).apply { detail = activeDemo.detail("demo-1") }
+      show(thread)
+      return
+    }
     val payload = target.pending ?: launchPayload(project, provider, model, target.draft).also {
       target.pending = it
     }
@@ -482,23 +580,30 @@ class WatchActivity : Activity() {
     }
   }
 
-  private fun createFolder(target: Screen.Folder) = mutateWork("Creating folder…") {
-    val name = target.name
-    try {
-      val result = apiFor(target.origin).newProject(session(target.origin), store::save, name)
-      val path = result.getString("workspaceRoot")
-      onUi {
-        target.createdPath = path
-        target.commitError = !result.isNull("commitError")
+  private fun createFolder(target: Screen.Folder) {
+    if (target.origin == DemoEnvironment.DEMO_ORIGIN) {
+      target.createdPath = "/Users/demo/Projects/${target.name}"
+      render()
+      return
+    }
+    mutateWork("Creating folder…") {
+      val name = target.name
+      try {
+        val result = apiFor(target.origin).newProject(session(target.origin), store::save, name)
+        val path = result.getString("workspaceRoot")
+        onUi {
+          target.createdPath = path
+          target.commitError = !result.isNull("commitError")
+        }
+      } catch (_: ActionUnconfirmed) {
+        onUi { target.unconfirmed = true }
+        throw WatchIssue("Folder creation unconfirmed. Refresh the project list before trying again.")
       }
-    } catch (_: ActionUnconfirmed) {
-      onUi { target.unconfirmed = true }
-      throw WatchIssue("Folder creation unconfirmed. Refresh the project list before trying again.")
     }
   }
 
   private fun backToThreads(origin: String) {
-    show(Screen.Threads(origin))
+    show(Screen.Threads(origin), back = true)
     refresh(origin)
   }
 
@@ -514,33 +619,49 @@ class WatchActivity : Activity() {
     }
   }
 
-  private fun send(target: Screen.OpenThread, action: ThreadAction) = mutateWork("Sending action…") {
-    val api = apiFor(target.origin)
-    try {
-      api.dispatch(session(target.origin), action, store::save)
-    } catch (error: ActionUnconfirmed) {
-      onUi {
-        target.unconfirmed = action
-        show(Screen.Actions(target))
-      }
-      throw error
+  private fun send(target: Screen.OpenThread, action: ThreadAction) {
+    val activeDemo = demo
+    if (target.origin == DemoEnvironment.DEMO_ORIGIN && activeDemo != null) {
+      activeDemo.applyAction(target.thread.id, action)
+      machines[activeDemo.origin] = MachineView(
+        activeDemo.machine,
+        activeDemo.snapshot(),
+        Date(),
+        canOperate = true,
+        canReadUsage = true,
+      )
+      target.detail = activeDemo.detail(target.thread.id)
+      show(target, back = true)
+      return
     }
-    onUi {
-      detailCache.remove("${target.origin}|${target.thread.id}")
-      target.unconfirmed = null
-      target.page = null
-      target.detail = null
-      show(target)
-    }
-    try {
-      val detail = api.detail(session(target.origin), target.thread.id, store::save)
-      onUi {
-        detailCache["${target.origin}|${target.thread.id}"] = detail
-        target.detail = detail
-        if (screen === target) render()
+    mutateWork("Sending action…") {
+      val api = apiFor(target.origin)
+      try {
+        api.dispatch(session(target.origin), action, store::save)
+      } catch (error: ActionUnconfirmed) {
+        onUi {
+          target.unconfirmed = action
+          show(Screen.Actions(target))
+        }
+        throw error
       }
-    } catch (_: Exception) {
-      throw WatchIssue("Action accepted. Tap Refresh to load the updated thread.")
+      onUi {
+        detailCache.remove("${target.origin}|${target.thread.id}")
+        target.unconfirmed = null
+        target.page = null
+        target.detail = null
+        show(target)
+      }
+      try {
+        val detail = api.detail(session(target.origin), target.thread.id, store::save)
+        onUi {
+          detailCache["${target.origin}|${target.thread.id}"] = detail
+          target.detail = detail
+          if (screen === target) render()
+        }
+      } catch (_: Exception) {
+        throw WatchIssue("Action accepted. Tap Refresh to load the updated thread.")
+      }
     }
   }
 
@@ -583,7 +704,26 @@ class WatchActivity : Activity() {
     }
   }
 
+  private fun openPlayStoreListing() {
+    val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName"))
+    val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$packageName"))
+    try {
+      startActivity(market)
+    } catch (_: ActivityNotFoundException) {
+      try {
+        startActivity(web)
+      } catch (_: ActivityNotFoundException) {
+        statusError = "Open Google Play on your watch to check for updates."
+        updateStatusSlot()
+      }
+    }
+  }
+
   private fun installUpdate(release: ReleaseInfo) {
+    if (!DistributionConfig.SUPPORTS_SELF_UPDATE) {
+      openPlayStoreListing()
+      return
+    }
     if (!packageManager.canRequestPackageInstalls()) {
       openInstallPermissionSettings()
       return
@@ -642,15 +782,25 @@ class WatchActivity : Activity() {
     if (!isDestroyed) action()
   }
 
-  private fun show(next: Screen) {
+  private fun show(next: Screen, back: Boolean = false) {
     screenGen++
     screen = next
     if (!mutating) {
       loadingMessage = null
       statusError = null
     }
+    content.animate().cancel()
     scroll.scrollTo(0, 0)
     render()
+    scroll.requestFocus()
+    content.alpha = 0f
+    content.translationY = dp(if (back) -8 else 8).toFloat()
+    content.animate()
+      .alpha(1f)
+      .translationY(0f)
+      .setDuration(150L)
+      .setInterpolator(transitionInterpolator)
+      .start()
   }
 
   private fun render() {
@@ -677,7 +827,7 @@ class WatchActivity : Activity() {
     brandHeader()
     statusBanner()
     if (machines.isEmpty() && loadingMessage == null && statusError == null) {
-      note("Pair a machine to control your live coding environments.", center = true)
+      note("Pair a T3 Code machine to control your live coding agents from your wrist.", center = true)
     }
     if (machines.isNotEmpty()) {
       sectionHeader("Environments")
@@ -730,6 +880,9 @@ class WatchActivity : Activity() {
       "Add machine",
       if (machines.isEmpty()) ButtonTone.Primary else ButtonTone.Secondary,
     ) { show(Screen.Add()) }
+    if (machines.isEmpty()) {
+      action("Try demo", ButtonTone.Secondary) { startDemo() }
+    }
 
     val available = latestAvailableUpdate()
     if (available != null) {
@@ -740,7 +893,7 @@ class WatchActivity : Activity() {
     val aboutGroup = groupedContainer()
     aboutGroup.addView(
       groupedRow(
-        title = "Version v$installedVersion",
+        title = "Tick v$installedVersion",
         subtitle = if (available != null) "v${available.version} available" else "Updates & release notes",
         subtitleColor = if (available != null) T3Theme.STATUS_WORKING else T3Theme.FOREGROUND_MUTED,
         leading = statusDot(
@@ -758,17 +911,21 @@ class WatchActivity : Activity() {
   }
 
   private fun renderUpdates() {
-    backPill("Machines") { show(Screen.Machines) }
-    heading("T3 Watch")
+    backPill("Machines") { show(Screen.Machines, back = true) }
+    heading("Tick")
     val buildSuffix = if (installedBuild > 0L) " (build $installedBuild)" else ""
-    note("Installed v$installedVersion$buildSuffix", center = true, color = T3Theme.FOREGROUND_TERTIARY)
+    note("For T3 Code · v$installedVersion$buildSuffix", center = true, color = T3Theme.FOREGROUND_TERTIARY)
     statusBanner()
 
     val fetched = releases
     val latest = fetched?.firstOrNull()
     if (latest != null && AppUpdater.isUpdateAvailable(installedVersion, latest.version)) {
       val sizeText = AppUpdater.formatBytes(latest.apkSizeBytes)
-      val meta = if (sizeText.isNotEmpty()) "v${latest.version} · $sizeText" else "v${latest.version}"
+      val meta = if (sizeText.isNotEmpty() && DistributionConfig.SUPPORTS_SELF_UPDATE) {
+        "v${latest.version} · $sizeText"
+      } else {
+        "v${latest.version}"
+      }
       val card = borderedCard().apply {
         addView(
           text("UPDATE AVAILABLE", 10, T3Theme.STATUS_WORKING, fontBold).apply {
@@ -780,12 +937,17 @@ class WatchActivity : Activity() {
             setPadding(0, dp(3), 0, dp(6))
           },
         )
-        if (latest.apkUrl != null) {
+        if (!DistributionConfig.SUPPORTS_SELF_UPDATE) {
+          addView(
+            pillButton("Open Google Play", ButtonTone.Primary) { openPlayStoreListing() },
+            LinearLayout.LayoutParams(-1, -2),
+          )
+        } else if (latest.apkUrl != null) {
           val canInstall = packageManager.canRequestPackageInstalls()
           if (!canInstall) {
             addView(
               text(
-                "Allow app installs for T3 Watch once, then return here to install.",
+                "Allow app installs for Tick once, then return here to install.",
                 11,
                 T3Theme.FOREGROUND_MUTED,
                 fontRegular,
@@ -822,6 +984,11 @@ class WatchActivity : Activity() {
 
     action("Check for updates", ButtonTone.Secondary, iconRes = R.drawable.ic_refresh, top = 8) {
       checkUpdates(silent = false, force = true)
+    }
+    if (demo == null) {
+      action("Try demo mode", ButtonTone.Secondary, top = 6) { startDemo() }
+    } else {
+      action("Exit demo mode", ButtonTone.Secondary, top = 6) { exitDemo() }
     }
 
     sectionHeader("Release notes")
@@ -1058,9 +1225,14 @@ class WatchActivity : Activity() {
   }
 
   private fun renderManage(machine: Machine) {
-    backPill("Threads") { show(Screen.Threads(machine.origin)) }
+    backPill("Threads") { show(Screen.Threads(machine.origin), back = true) }
     heading(machine.label)
-    note(machine.origin, center = true, color = T3Theme.FOREGROUND_TERTIARY)
+    val isDemo = machine.origin == DemoEnvironment.DEMO_ORIGIN
+    note(
+      if (isDemo) "Offline demo environment" else machine.origin,
+      center = true,
+      color = T3Theme.FOREGROUND_TERTIARY,
+    )
     statusBanner()
     val view = machines[machine.origin]
     val group = groupedContainer()
@@ -1083,7 +1255,7 @@ class WatchActivity : Activity() {
       hasRow = true
     }
     if (hasRow) add(group, 10)
-    action("Remove machine", ButtonTone.Danger, top = 10) { forget(machine) }
+    action(if (isDemo) "Exit demo" else "Remove machine", ButtonTone.Danger, top = 10) { forget(machine) }
   }
 
   private fun renderUsage(target: Screen.Usage) {
@@ -1607,21 +1779,25 @@ class WatchActivity : Activity() {
     }
     row.addView(
       ImageView(this).apply {
-        setImageResource(R.drawable.ic_t3_mark)
-        imageTintList = fgTint
+        setImageResource(R.drawable.ic_tick_mark)
       },
-      LinearLayout.LayoutParams(dp(26), dp(16)),
+      LinearLayout.LayoutParams(dp(19), dp(19)),
+    )
+    row.addView(
+      text("Tick", 15, T3Theme.FOREGROUND, fontBold).apply {
+        setPadding(dp(5), 0, 0, 0)
+      },
     )
     val badge = TextView(this).apply {
-      text = "WATCH"
+      text = "FOR T3"
       textSize = 9f
       typeface = fontBold
-      letterSpacing = 0.1f
+      letterSpacing = 0.08f
       setTextColor(T3Theme.FOREGROUND_MUTED)
       background = rounded(T3Theme.CARD, 10, strokeColor = T3Theme.BORDER)
-      setPadding(dp(7), dp(2), dp(7), dp(2))
+      setPadding(dp(6), dp(2), dp(6), dp(2))
     }
-    row.addView(badge, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(7) })
+    row.addView(badge, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(6) })
     add(row, 0)
   }
 
@@ -1655,6 +1831,7 @@ class WatchActivity : Activity() {
       minimumHeight = dp(32)
       isEnabled = !mutating
       alpha = if (mutating) 0.5f else 1f
+      attachPressFeedback(this)
       setOnClickListener { if (!mutating) onClick() }
       addView(
         ImageView(this@WatchActivity).apply {
@@ -1765,6 +1942,7 @@ class WatchActivity : Activity() {
       } else {
         "${thread.title}, ${thread.status.label}"
       }
+      attachPressFeedback(this)
       setOnClickListener { if (!mutating) open() }
 
       val col = LinearLayout(this@WatchActivity).apply {
@@ -1837,14 +2015,59 @@ class WatchActivity : Activity() {
     val loading = loadingMessage
     val err = statusError
     when {
-      loading != null -> slot.addView(
-        text(loading, 12, T3Theme.FOREGROUND_MUTED, fontRegular).apply { gravity = Gravity.CENTER },
-        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) },
-      )
-      err != null -> slot.addView(
-        buildNoticeCard(err, danger = false),
-        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) },
-      )
+      loading != null -> {
+        val row = LinearLayout(this).apply {
+          orientation = LinearLayout.HORIZONTAL
+          gravity = Gravity.CENTER
+          alpha = 0f
+        }
+        val dot = statusDot(T3Theme.STATUS_CONNECTED, halo = true, dotDp = 5)
+        val pulse = ObjectAnimator.ofFloat(dot, View.ALPHA, 1f, 0.3f).apply {
+          duration = 650L
+          repeatMode = ValueAnimator.REVERSE
+          repeatCount = ValueAnimator.INFINITE
+        }
+        dot.addOnAttachStateChangeListener(
+          object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+              pulse.start()
+            }
+
+            override fun onViewDetachedFromWindow(v: View) {
+              pulse.cancel()
+            }
+          },
+        )
+        row.addView(dot)
+        row.addView(
+          text(loading, 12, T3Theme.FOREGROUND_MUTED, fontRegular).apply {
+            setPadding(dp(5), 0, 0, 0)
+          },
+        )
+        slot.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) })
+        row.animate().alpha(1f).setDuration(120L).start()
+      }
+      err != null -> {
+        val card = buildNoticeCard(err, danger = false).apply { alpha = 0f }
+        slot.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        card.animate().alpha(1f).setDuration(140L).start()
+      }
+    }
+  }
+
+  private fun attachPressFeedback(view: View) {
+    view.setOnTouchListener { v, event ->
+      when (event.actionMasked) {
+        MotionEvent.ACTION_DOWN -> if (v.isEnabled) {
+          v.animate().cancel()
+          v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(65L).setInterpolator(transitionInterpolator).start()
+        }
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          v.animate().cancel()
+          v.animate().scaleX(1f).scaleY(1f).setDuration(120L).setInterpolator(pressReleaseInterpolator).start()
+        }
+      }
+      false
     }
   }
 
@@ -1950,6 +2173,7 @@ class WatchActivity : Activity() {
       isEnabled = !mutating
       alpha = if (mutating) 0.5f else 1f
       contentDescription = value
+      attachPressFeedback(this)
       setOnClickListener { if (!mutating) onClick() }
 
       if (iconRes != null) {
