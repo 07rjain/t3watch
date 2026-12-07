@@ -1,4 +1,5 @@
 import "@fontsource-variable/inter";
+import "./analytics";
 import "./styles.css";
 import { mountWatchShowcase } from "./watchShowcase";
 
